@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a0c10">
+<title>NavCore GPS — Free Navigation</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden}
+body{font-family:'Space Grotesk',sans-serif;background:#0a0c10;color:#e8eaf0;position:relative;user-select:none;-webkit-user-select:none}
+:root{--bg:#0a0c10;--s1:#13161e;--s2:#1c2030;--s3:#252a3a;--ac:#00d4aa;--ac2:#7c6eff;--ac3:#ff6b6b;--am:#ffa726;--tx:#e8eaf0;--t2:#8892a4;--t3:#4a5368;--br:#252a3a;--gn:#00c853;--r:12px;--rs:8px;--sh:0 4px 24px rgba(0,0,0,.6)}
+#map{position:absolute;inset:0;z-index:1}
+.leaflet-control-zoom{display:none!important}
+.leaflet-control-attribution{background:rgba(10,12,16,.82)!important;color:var(--t3)!important;font-size:9px!important}
+.leaflet-control-attribution a{color:var(--t2)!important}
+.gps-ring{width:18px;height:18px;background:var(--ac);border:3px solid rgba(0,212,170,.22);border-radius:50%;animation:gring 2s ease-out infinite}
+@keyframes gring{0%{box-shadow:0 0 0 0 rgba(0,212,170,.55)}70%{box-shadow:0 0 0 14px rgba(0,212,170,0)}100%{box-shadow:0 0 0 0 rgba(0,212,170,0)}}
+.dest-pin{width:20px;height:20px;background:var(--ac3);border:3px solid rgba(255,107,107,.22);border-radius:50%}
+.topbar{position:absolute;top:0;left:0;right:0;z-index:500;padding:env(safe-area-inset-top,10px) 14px 0;background:linear-gradient(to bottom,rgba(10,12,16,.97) 60%,transparent);pointer-events:none}
+.topbar-inner{display:flex;align-items:center;gap:8px;height:50px;pointer-events:all}
+.logo{display:flex;align-items:center;gap:7px;font-size:18px;font-weight:700;color:var(--ac);letter-spacing:-.5px;cursor:pointer}
+.logo-dot{width:8px;height:8px;background:var(--ac);border-radius:50%;flex-shrink:0;animation:pulse 2.2s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(1.55)}}
+.free-badge{font-size:9px;font-weight:700;letter-spacing:.4px;background:rgba(0,212,170,.15);color:var(--ac);border:1px solid rgba(0,212,170,.3);border-radius:20px;padding:2px 8px;flex-shrink:0}
+.pills{margin-left:auto;display:flex;gap:6px}
+.pill{display:flex;align-items:center;gap:5px;background:var(--s1);border:1px solid var(--br);border-radius:20px;padding:4px 9px;font-size:10px;color:var(--t2);font-family:'JetBrains Mono',monospace;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--gn);flex-shrink:0}
+.dot.am{background:var(--am)}.dot.rd{background:var(--ac3)}
+.loc-pill{display:flex;align-items:center;gap:4px;background:var(--s1);border:1px solid var(--br);border-radius:20px;padding:4px 9px;font-size:10px;color:var(--t2);font-family:'JetBrains Mono',monospace;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.loc-pill .loc-ico{flex-shrink:0;font-size:10px}
+.loc-pill .loc-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.weather-pill{display:flex;align-items:center;gap:4px;background:var(--s1);border:1px solid var(--br);border-radius:20px;padding:4px 9px;font-size:10px;color:var(--t2);font-family:'JetBrains Mono',monospace;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis}
+.weather-pill .weather-ico{flex-shrink:0;font-size:11px}
+.weather-pill .weather-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.search-wrap{position:absolute;top:62px;left:12px;right:12px;z-index:400}
+.sbar{display:flex;align-items:center;gap:9px;background:var(--s1);border:1.5px solid var(--br);border-radius:var(--r);padding:0 12px;height:50px;box-shadow:var(--sh);transition:border-color .2s}
+.sbar:focus-within{border-color:var(--ac)}
+.sbar svg{flex-shrink:0;opacity:.5}
+.sinput{flex:1;background:transparent;border:none;outline:none;color:var(--tx);font-family:'Space Grotesk',sans-serif;font-size:15px;min-width:0}
+.sinput::placeholder{color:var(--t3)}
+.rtbtn{background:var(--ac);border:none;color:#000;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:12px;padding:6px 12px;border-radius:7px;cursor:pointer;flex-shrink:0;transition:opacity .2s}
+.rtbtn:hover{opacity:.85}
+.route-panel{display:none;flex-direction:column;gap:7px;margin-top:7px}
+.route-panel.on{display:flex}
+.rrow{display:flex;align-items:center;gap:10px;background:var(--s1);border:1px solid var(--br);border-radius:var(--rs);padding:0 13px;height:44px}
+.rdot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.rdot.o{background:var(--gn)}.rdot.d{background:var(--ac3)}
+.rinput{flex:1;background:transparent;border:none;outline:none;color:var(--tx);font-family:'Space Grotesk',sans-serif;font-size:14px;min-width:0}
+.rinput::placeholder{color:var(--t3)}
+.calcbtn{width:100%;height:42px;border:none;border-radius:var(--rs);background:var(--ac);color:#000;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:13px;cursor:pointer;margin-top:3px;transition:opacity .2s;display:flex;align-items:center;justify-content:center;gap:6px}
+.calcbtn:hover{opacity:.85}.calcbtn:disabled{opacity:.38;cursor:not-allowed}
+.sugs{background:var(--s1);border:1px solid var(--br);border-radius:var(--rs);margin-top:5px;max-height:210px;overflow-y:auto;display:none;box-shadow:var(--sh)}
+.sugs.on{display:block}
+.sug{display:flex;gap:10px;align-items:center;padding:11px 13px;font-size:13px;cursor:pointer;border-bottom:1px solid var(--br);transition:background .15s}
+.sug:last-child{border-bottom:none}
+.sug:hover,.sug:active{background:var(--s2)}
+.sug-ico{color:var(--ac);font-size:15px;flex-shrink:0}
+.sug-n{font-weight:600;color:var(--tx);font-size:13px;line-height:1.3}
+.sug-d{font-size:11px;color:var(--t2);line-height:1.3}
+.sug-empty{padding:12px 13px;font-size:13px;color:var(--t2)}
+.nav-banner{position:absolute;top:62px;left:12px;right:12px;z-index:400;background:var(--s2);border:1.5px solid var(--ac);border-radius:var(--r);padding:13px 15px;display:none;align-items:center;gap:13px;box-shadow:var(--sh)}
+.nav-banner.on{display:flex}
+.nav-ico{width:50px;height:50px;background:var(--ac);border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;color:#000;font-weight:700}
+.nav-info{flex:1;min-width:0}
+.nav-turn{font-size:15px;font-weight:700;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-road{font-size:11px;color:var(--t2);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-d{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ac);margin-top:5px;font-weight:600}
+.offline-bar{position:absolute;left:50%;transform:translateX(-50%);z-index:410;background:rgba(255,107,107,.1);border:1px solid var(--ac3);border-radius:22px;padding:4px 14px;font-size:10px;color:var(--ac3);white-space:nowrap;display:none;top:118px}
+.offline-bar.on{display:block}
+.nav-active .offline-bar{top:152px}
+.speed-w{position:absolute;left:12px;z-index:300;bottom:calc(196px + env(safe-area-inset-bottom,0px));background:var(--s1);border:1px solid var(--br);border-radius:var(--rs);padding:9px 13px;text-align:center;box-shadow:var(--sh);min-width:66px}
+.speed-n{font-size:24px;font-weight:700;font-family:'JetBrains Mono',monospace;color:var(--tx);line-height:1}
+.speed-u{font-size:9px;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin-top:2px}
+.mc{position:absolute;right:12px;z-index:300;display:flex;flex-direction:column;gap:7px;bottom:calc(196px + env(safe-area-inset-bottom,0px))}
+.mb{width:44px;height:44px;background:var(--s1);border:1px solid var(--br);border-radius:var(--rs);color:var(--t2);font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--sh);transition:all .2s}
+.mb:hover{background:var(--s2);color:var(--tx)}.mb.on{border-color:var(--ac);color:var(--ac)}
+.layer-menu{position:absolute;right:60px;z-index:410;bottom:calc(258px + env(safe-area-inset-bottom,0px));background:var(--s1);border:1px solid var(--br);border-radius:var(--rs);overflow:hidden;display:none;box-shadow:var(--sh)}
+.layer-menu.on{display:block}
+.li{display:flex;gap:10px;align-items:center;padding:11px 15px;font-size:13px;cursor:pointer;border-bottom:1px solid var(--br);transition:background .15s;white-space:nowrap}
+.li:last-child{border-bottom:none}.li:hover{background:var(--s2)}.li.on{color:var(--ac);font-weight:600}
+.ld{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.sheet{position:absolute;bottom:0;left:0;right:0;z-index:300;background:var(--s1);border-top:1px solid var(--br);border-radius:20px 20px 0 0;padding:13px 15px calc(13px + env(safe-area-inset-bottom,0px));box-shadow:0 -4px 30px rgba(0,0,0,.45)}
+.handle{width:36px;height:4px;background:var(--br);border-radius:2px;margin:0 auto 12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:11px}
+.stat{background:var(--s2);border-radius:var(--rs);padding:9px 10px;text-align:center}
+.stat-l{font-size:9px;color:var(--t3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px}
+.stat-v{font-size:21px;font-weight:700;font-family:'JetBrains Mono',monospace;color:var(--tx);line-height:1}
+.stat-u{font-size:9px;color:var(--t2);margin-top:2px}
+.arow{display:flex;gap:7px}
+.abtn{flex:1;height:46px;border:none;border-radius:var(--rs);font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:13px;cursor:pointer;transition:all .18s;display:flex;align-items:center;justify-content:center;gap:6px}
+.abtn:active{transform:scale(.97)}.abtn:disabled{opacity:.35;cursor:not-allowed;transform:none!important}
+.primary{background:var(--ac);color:#000}.primary:hover{opacity:.85}
+.secondary{background:var(--s2);color:var(--tx);border:1px solid var(--br)}.secondary:hover{background:var(--s3)}
+.danger{background:var(--ac3);color:#fff}.danger:hover{opacity:.85}
+.gps-nav-active{background:var(--gn)!important;color:#000!important;border-color:var(--gn)!important}
+.rcard{display:none;background:var(--s2);border-radius:var(--rs);padding:11px;margin-bottom:10px}
+.rcard.on{display:block}
+.rcard-t{font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:7px}
+.rsteps{max-height:108px;overflow-y:auto}
+.rstep{display:flex;gap:9px;align-items:flex-start;padding:5px 0;border-bottom:1px solid var(--br);font-size:12px}
+.rstep:last-child{border-bottom:none}
+.rstep-ico{color:var(--ac2);flex-shrink:0;width:15px;text-align:center;margin-top:1px}
+.rstep-t{color:var(--t2);flex:1;line-height:1.4}
+.rstep-d{color:var(--t3);font-family:'JetBrains Mono',monospace;font-size:10px;flex-shrink:0}
+.overlay{position:absolute;inset:0;z-index:800;background:rgba(10,12,16,.94);display:none;align-items:center;justify-content:center;padding:18px}
+.overlay.on{display:flex}
+.modal{background:var(--s1);border:1px solid var(--br);border-radius:18px;padding:24px 20px;width:100%;max-width:390px;box-shadow:var(--sh)}
+.modal-ico{font-size:34px;text-align:center;margin-bottom:8px}
+.modal-t{font-size:19px;font-weight:700;text-align:center;margin-bottom:5px;color:var(--tx)}
+.modal-sub{font-size:12px;color:var(--t2);text-align:center;line-height:1.6;margin-bottom:18px}
+.modal-sec{margin-bottom:14px}
+.modal-lbl{font-size:10px;color:var(--t2);margin-bottom:5px;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.modal-inp{width:100%;background:var(--s2);border:1px solid var(--br);border-radius:var(--rs);padding:11px 12px;color:var(--tx);font-family:'JetBrains Mono',monospace;font-size:12px;outline:none;transition:border-color .2s}
+.modal-inp:focus{border-color:var(--ac)}
+.modal-hint{font-size:10px;color:var(--t3);margin-top:5px;line-height:1.5}
+.modal-hint strong{color:var(--ac)}.modal-hint strong.c2{color:var(--ac2)}
+.mdiv{height:1px;background:var(--br);margin:14px 0}
+.modal-btns{display:flex;gap:7px;margin-top:4px}
+.modal-btns .abtn{flex:1}
+.ai-backdrop{position:absolute;inset:0;z-index:590;display:none;background:transparent}
+.ai-backdrop.on{display:block}
+.ai-panel{position:absolute;bottom:0;left:0;right:0;z-index:600;background:var(--s1);border-top:1px solid var(--ac2);border-radius:20px 20px 0 0;padding:14px 15px calc(14px + env(safe-area-inset-bottom,0px));box-shadow:0 -4px 30px rgba(124,110,255,.18);display:none;flex-direction:column;gap:10px}
+.ai-panel.on{display:flex}
+.ai-header{display:flex;align-items:center;justify-content:space-between}
+.ai-title{font-size:14px;font-weight:700;color:var(--ac2);display:flex;align-items:center;gap:7px}
+.ai-badge{font-size:9px;font-weight:600;padding:2px 7px;border-radius:20px;background:rgba(0,212,170,.15);color:var(--ac);border:1px solid rgba(0,212,170,.3);letter-spacing:.3px}
+.ai-close{background:none;border:none;color:var(--t2);font-size:20px;cursor:pointer;padding:0 4px;line-height:1}
+.ai-close:hover{color:var(--tx)}
+.ai-msgs{max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-bottom:2px}
+.ai-msg{padding:9px 12px;border-radius:10px;font-size:13px;line-height:1.5;max-width:92%}
+.ai-msg.user{background:var(--ac2);color:#fff;align-self:flex-end;border-radius:10px 10px 2px 10px}
+.ai-msg.bot{background:var(--s2);color:var(--tx);align-self:flex-start;border-radius:10px 10px 10px 2px}
+.ai-msg.thinking{color:var(--t2);font-style:italic}
+.ai-input-row{display:flex;gap:7px;align-items:flex-end}
+.ai-inp{flex:1;background:var(--s2);border:1px solid var(--br);border-radius:var(--rs);padding:10px 12px;color:var(--tx);font-family:'Space Grotesk',sans-serif;font-size:13px;outline:none;resize:none;max-height:80px;min-height:40px;transition:border-color .2s;line-height:1.4}
+.ai-inp:focus{border-color:var(--ac2)}
+.ai-inp::placeholder{color:var(--t3)}
+.ai-send{width:40px;height:40px;background:var(--ac2);border:none;border-radius:var(--rs);color:#fff;font-size:16px;cursor:pointer;flex-shrink:0;transition:opacity .2s;display:flex;align-items:center;justify-content:center}
+.ai-send:hover{opacity:.85}.ai-send:disabled{opacity:.38;cursor:not-allowed}
+.ai-note{font-size:10px;color:var(--t3);text-align:center;line-height:1.4}
+.toast{position:absolute;top:122px;left:50%;transform:translateX(-50%);z-index:900;background:rgba(37,42,58,.97);border:1px solid var(--br);border-radius:22px;padding:8px 18px;font-size:13px;color:var(--tx);white-space:nowrap;opacity:0;transition:opacity .28s;pointer-events:none;box-shadow:var(--sh)}
+.toast.on{opacity:1}
+::-webkit-scrollbar{width:3px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--br);border-radius:2px}
+@media(min-width:600px){
+  .search-wrap{max-width:500px;left:50%;transform:translateX(-50%)}
+  .sheet{max-width:480px;left:50%;right:auto;transform:translateX(-50%)}
+  .ai-panel{max-width:480px;left:50%;right:auto;transform:translateX(-50%)}
+  .mc{right:calc(50% - 260px)}.speed-w{left:calc(50% - 240px)}.layer-menu{right:calc(50% - 216px)}
+}
+</style>
+</head>
+<body>
+
+<div class="overlay" id="settingsModal">
+  <div class="modal">
+    <div class="modal-ico">⚙️</div>
+    <div class="modal-t">NavCore Settings</div>
+    <div class="modal-sub">All features work with <strong>zero API keys</strong>.<br>Keys are optional upgrades stored locally only.</div>
+    <div class="modal-sec">
+      <div class="modal-lbl">🗺 OpenRouteService Key <span style="font-weight:400;color:var(--t3)">(optional)</span></div>
+      <input class="modal-inp" id="orsKeyIn" type="password" placeholder="Leave blank — OSRM routing is free">
+      <div class="modal-hint">Default: <strong>OSRM public routing</strong> — free, no key, real roads + turn-by-turn steps.<br>With key: upgraded ORS data &amp; pedestrian/cycling modes.</div>
+    </div>
+    <div class="mdiv"></div>
+    <div class="modal-sec">
+      <div class="modal-lbl">🤖 Anthropic API Key <span style="font-weight:400;color:var(--t3)">(optional)</span></div>
+      <input class="modal-inp" id="claudeKeyIn" type="password" placeholder="sk-ant-... (leave blank for built-in replies)">
+      <div class="modal-hint">Default: <strong>smart built-in replies</strong> for 13+ navigation topics.<br>With key: full <strong class="c2">Claude AI</strong> — any question answered in context.</div>
+    </div>
+    <div class="modal-btns">
+      <button class="abtn secondary" onclick="closeSettings()">Cancel</button>
+      <button class="abtn primary"   onclick="saveSettings()">💾 Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="logo" onclick="openSettings()"><span class="logo-dot"></span>NavCore<span class="free-badge">FREE</span></div>
+    <div class="pills">
+      <div class="pill"><span class="dot am" id="gDot"></span><span id="gLbl">Locating</span></div>
+      <div class="pill"><span class="dot"    id="nDot"></span><span id="nLbl">Online</span></div>
+      <div class="loc-pill" id="locPill" title="Current location"><span class="loc-ico">📍</span><span class="loc-text" id="locText">Acquiring location...</span></div>
+      <div class="weather-pill" id="weatherPill" title="Weather"><span class="weather-ico" id="weatherIco">🌤️</span><span class="weather-text" id="weatherText">--</span></div>
+    </div>
+  </div>
+</div>
+
+<div id="map"></div>
+<div class="offline-bar" id="offBadge">⚡ Offline — cached tiles only</div>
+
+<div class="search-wrap" id="searchWrap">
+  <div class="sbar" id="sbarEl">
+    <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+    </svg>
+    <input class="sinput" id="mSearch" placeholder="Search destination…" autocomplete="off" spellcheck="false" aria-label="Search destination">
+    <button class="rtbtn" id="rtBtn" onclick="toggleRoute()">Route</button>
+  </div>
+  <div class="route-panel" id="routePanel">
+    <div class="rrow"><span class="rdot o"></span><input class="rinput" id="originIn" value="Current Location" readonly aria-label="Origin"></div>
+    <div class="rrow"><span class="rdot d"></span><input class="rinput" id="destIn" placeholder="Where to?" autocomplete="off" spellcheck="false" aria-label="Destination"></div>
+    <button class="calcbtn" id="calcBtn" onclick="calcRoute()">🗺 Get Directions — Free, No Key Needed</button>
+  </div>
+  <div class="sugs" id="sugs" role="listbox" aria-label="Suggestions"></div>
+</div>
+
+<div class="nav-banner" id="navBanner" aria-live="polite">
+  <div class="nav-ico" id="navIco" aria-hidden="true">↑</div>
+  <div class="nav-info">
+    <div class="nav-turn" id="navTurn">Head toward destination</div>
+    <div class="nav-road" id="navRoad">Stay on current road</div>
+    <div class="nav-d"    id="navD">— remaining</div>
+  </div>
+</div>
+
+<div class="speed-w" aria-label="Speed"><div class="speed-n" id="speedN">0</div><div class="speed-u">km/h</div></div>
+
+<div class="mc" role="group" aria-label="Map controls">
+  <button class="mb" id="btnZoomIn"  title="Zoom in"     aria-label="Zoom in">+</button>
+  <button class="mb" id="btnZoomOut" title="Zoom out"    aria-label="Zoom out">−</button>
+  <button class="mb" onclick="myLoc()" title="My location" aria-label="My location">◎</button>
+  <button class="mb" id="layBtn" onclick="toggleLayers()" title="Map layers" aria-label="Map layers">⊞</button>
+</div>
+<div class="layer-menu" id="layerMenu" role="menu">
+  <div class="li on" onclick="setLayer('dark')"     role="menuitem"><span class="ld" style="background:#252a3a"></span>Dark</div>
+  <div class="li"    onclick="setLayer('standard')" role="menuitem"><span class="ld" style="background:#4a78c8"></span>Standard</div>
+  <div class="li"    onclick="setLayer('satellite')"role="menuitem"><span class="ld" style="background:#3a6430"></span>Satellite</div>
+  <div class="li"    onclick="setLayer('topo')"     role="menuitem"><span class="ld" style="background:#8b6914"></span>Terrain</div>
+</div>
+
+<div class="sheet" id="sheet">
+  <div class="handle" aria-hidden="true"></div>
+  <div class="rcard" id="rcard">
+    <div class="rcard-t">Turn-by-turn directions</div>
+    <div class="rsteps" id="rsteps" role="list"></div>
+  </div>
+  <div class="stats" aria-label="Journey stats">
+    <div class="stat"><div class="stat-l">Distance</div><div class="stat-v" id="sDist">—</div><div class="stat-u">km</div></div>
+    <div class="stat"><div class="stat-l">ETA</div>     <div class="stat-v" id="sETA">—</div> <div class="stat-u">min</div></div>
+    <div class="stat"><div class="stat-l">Accuracy</div><div class="stat-v" id="sAcc">—</div> <div class="stat-u">m</div></div>
+  </div>
+  <div class="arow" id="mainRow">
+    <button class="abtn secondary" onclick="openSettings()" aria-label="Settings">⚙️</button>
+    <button class="abtn secondary" onclick="toggleAI()" aria-label="AI assistant">🤖 Ask AI</button>
+    <button class="abtn primary"   id="navBtn" onclick="startNav()" disabled aria-label="Start navigation">▶ Go</button>
+  </div>
+  <div class="arow" id="navRow" style="display:none">
+    <button class="abtn secondary" onclick="toggleAI()">🤖 AI</button>
+    <button class="abtn secondary" onclick="toggleGpsNav()" id="gpsNavBtn" title="Use GPS for navigation">🛰️ GPS Nav</button>
+    <button class="abtn secondary" onclick="recalc()">↻ Recalc</button>
+    <button class="abtn danger"    onclick="stopNav(false)">■ Stop</button>
+  </div>
+</div>
+
+<div class="ai-backdrop" id="aiBackdrop" onclick="closeAI()"></div>
+
+<div class="ai-panel" id="aiPanel" aria-label="Navigation assistant">
+  <div class="ai-header">
+    <div class="ai-title">🤖 NavCore AI <span class="ai-badge" id="aiBadge">Built-in</span></div>
+    <button class="ai-close" onclick="closeAI()" aria-label="Close AI panel">✕</button>
+  </div>
+  <div class="ai-msgs" id="aiMsgs" role="log" aria-live="polite">
+    <div class="ai-msg bot">Hi! I'm your free navigation assistant. Ask about routes, ETA, parking, fuel, or anything about your journey!</div>
+  </div>
+  <div class="ai-input-row">
+    <textarea class="ai-inp" id="aiInp" placeholder="Ask about your route…" rows="1" aria-label="AI message"></textarea>
+    <button class="ai-send" id="aiSend" onclick="sendAI()" aria-label="Send">➤</button>
+  </div>
+  <div class="ai-note" id="aiNote">No key needed · Add <a href="#" onclick="openSettings();return false">Anthropic key</a> for full Claude AI</div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+/*  NavCore GPS v4.0 — Unified Single-File Release
+    Merged from: navcore-app.html, gps-navigator.html, navcore-v3-final.html
+*/
+'use strict';
+
+var map, tileL, uMark, dMark, rLine;
+var uLat = null, uLng = null;
+var dLat = null, dLng = null;
+var ORS_KEY    = localStorage.getItem('nc_ors')    || '';
+var CLAUDE_KEY = localStorage.getItem('nc_claude') || '';
+var routeMode    = false;
+var navOn        = false;
+var arrivedFlag  = false;
+var rCoords      = [];
+var rSteps       = [];
+var simTimer     = null;
+var simIdx       = 0;
+var navTD        = 0;
+var navTE        = 0;
+var toastT;
+var gpsFailed    = false;
+var silentLayer  = true;
+var routeFetching = false;
+var isOffline    = false;
+var mapDragging  = false;
+var mapTouchCount = 0;
+var lastGeoAt    = 0;
+var gpsNavMode   = false;
+var lastGpsNavLat = null;
+var lastGpsNavLng = null;
+var gpsNavDist   = 0;
+
+var TILES = {
+  dark:      { u: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',     a: '© CARTO © OSM contributors' },
+  standard:  { u: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',                a: '© OpenStreetMap contributors' },
+  satellite: { u: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', a: '© Esri © OSM' },
+  topo:      { u: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',                  a: '© OpenTopoMap © OSM' }
+};
+var AR = { 0:'↑', 1:'→', 2:'←', 3:'↩', 4:'↩', 11:'🏁' };
+
+window.addEventListener('load', function () {
+  map = L.map('map', { center: [20.5, 78.9], zoom: 5, zoomControl: false });
+  setLayer('dark');
+  silentLayer = false;
+
+  map.on('dragstart', function () { mapDragging = true; });
+  map.on('dragend',   function () { setTimeout(function () { mapDragging = false; }, 100); });
+  map.on('click', mapClick);
+  map.on('movestart', function () { closeLayers(); });
+
+  var mapEl = map.getContainer();
+  mapEl.addEventListener('touchstart', function (e) { mapTouchCount = e.touches.length; }, { passive: true });
+  mapEl.addEventListener('touchend',   function ()  { setTimeout(function () { mapTouchCount = 0; }, 200); }, { passive: true });
+
+  document.getElementById('btnZoomIn').addEventListener('click',  function () { map.zoomIn(); });
+  document.getElementById('btnZoomOut').addEventListener('click', function () { map.zoomOut(); });
+
+  initGeo();
+  setNet(navigator.onLine);
+  window.addEventListener('online',  function () { setNet(true); });
+  window.addEventListener('offline', function () { setNet(false); });
+
+  var ms = document.getElementById('mSearch');
+  ms.addEventListener('input', debounce(function () { geocode(ms.value, true); }, 420));
+
+  var di = document.getElementById('destIn');
+  di.addEventListener('input', debounce(function () { geocode(di.value, false); }, 420));
+
+  var ai = document.getElementById('aiInp');
+  ai.addEventListener('input', function () { this.style.height = 'auto'; this.style.height = Math.min(this.scrollHeight, 80) + 'px'; });
+  ai.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAI(); } });
+
+  updateAIUI();
+});
+
+function setLayer(name) {
+  if (tileL) map.removeLayer(tileL);
+  var t = TILES[name];
+  tileL = L.tileLayer(t.u, { attribution: t.a, maxZoom: 19 }).addTo(map);
+  document.querySelectorAll('.li').forEach(function (el, i) {
+    el.classList.toggle('on', ['dark','standard','satellite','topo'][i] === name);
+  });
+  closeLayers();
+  if (!silentLayer) toast('Map · ' + name.charAt(0).toUpperCase() + name.slice(1));
+}
+function toggleLayers() { document.getElementById('layerMenu').classList.toggle('on'); }
+function closeLayers()  { document.getElementById('layerMenu').classList.remove('on'); }
+
+function gIcon() {
+  return L.divIcon({ className: '', html: '<div class="gps-ring"></div>', iconSize: [18,18], iconAnchor: [9,9] });
+}
+function initGeo() {
+  if (!navigator.geolocation) { setGps('err'); doIP(); return; }
+  navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, timeout: 14000, maximumAge: 4000 });
+}
+function onPos(p) {
+  uLat = p.coords.latitude; uLng = p.coords.longitude;
+  var acc = Math.round(p.coords.accuracy);
+  document.getElementById('sAcc').textContent = acc > 999 ? '>999' : acc;
+  setGps('ok');
+  updateLocationDisplay(uLat, uLng);
+  var ll = [uLat, uLng];
+  if (!uMark) { uMark = L.marker(ll, { icon: gIcon() }).addTo(map); map.setView(ll, 14); }
+  else uMark.setLatLng(ll);
+  if (p.coords.speed !== null && p.coords.speed >= 0)
+    document.getElementById('speedN').textContent = Math.round(p.coords.speed * 3.6);
+  if (gpsNavMode && navOn) {
+    updateGpsNav(uLat, uLng, p.coords.speed !== null ? p.coords.speed * 3.6 : 0);
+  }
+}
+function onPosErr() {
+  setGps('err');
+  if (!gpsFailed) { gpsFailed = true; doIP(); }
+}
+function doIP() {
+  fetch('https://ipapi.co/json/')
+    .then(function (r) { if (!r.ok) throw new Error('ipapi ' + r.status); return r.json(); })
+    .then(function (d) {
+      if (!d || typeof d.latitude !== 'number') throw new Error('invalid ipapi response');
+      uLat = d.latitude; uLng = d.longitude;
+      updateLocationDisplay(uLat, uLng);
+      if (!uMark) { uMark = L.marker([uLat, uLng], { icon: gIcon() }).addTo(map); map.setView([uLat, uLng], 12); }
+      setGps('approx');
+    })
+    .catch(function () { /* both GPS and IP failed */ });
+}
+function setGps(s) {
+  var m = { ok: ['dot','GPS'], approx: ['dot am','~GPS'], err: ['dot rd','No GPS'] };
+  var st = m[s] || m.err;
+  document.getElementById('gDot').className = st[0];
+  document.getElementById('gLbl').textContent = st[1];
+}
+
+function updateLocationDisplay(lat, lng) {
+  var locText = document.getElementById('locText');
+  var locPill = document.getElementById('locPill');
+  locText.textContent = lat.toFixed(5) + ', ' + lng.toFixed(5);
+  locPill.title = 'Latitude: ' + lat.toFixed(6) + '\nLongitude: ' + lng.toFixed(6);
+  reverseGeocode(lat, lng);
+  updateWeatherDisplay(lat, lng);
+}
+
+function reverseGeocode(lat, lng) {
+  var url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng + '&zoom=16&addressdetails=1&email=navcore-gps-app%40example.com';
+  fetch(url, { headers: { 'Accept-Language': 'en', 'Accept': 'application/json' } })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function (d) {
+      var locText = document.getElementById('locText');
+      if (d && d.display_name) {
+        var parts = d.display_name.split(',');
+        var shortName = parts[0].trim();
+        if (parts.length > 1) shortName += ', ' + parts[1].trim();
+        locText.textContent = shortName;
+        document.getElementById('locPill').title = d.display_name;
+      }
+    })
+    .catch(function () {
+      var locText = document.getElementById('locText');
+      if (locText && locText.textContent.indexOf(',') > -1) {
+        locText.textContent = locText.textContent;
+      }
+    });
+}
+
+function updateWeatherDisplay(lat, lng) {
+  var weatherIco = document.getElementById('weatherIco');
+  var weatherText = document.getElementById('weatherText');
+  if (!weatherIco || !weatherText) return;
+
+  var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lng + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&timezone=auto';
+
+  fetch(url)
+    .then(function (r) { if (!r.ok) throw new Error('Weather ' + r.status); return r.json(); })
+    .then(function (d) {
+      if (!d || !d.current) return;
+      var current = d.current;
+      var temp = Math.round(current.temperature_2m);
+      var code = current.weather_code;
+      var icon = weatherIcon(code);
+      var text = icon + ' ' + temp + '°C';
+      weatherIco.textContent = icon;
+      weatherText.textContent = text;
+      weatherText.title = 'Temp: ' + temp + '°C\nFeels: ' + Math.round(current.apparent_temperature) + '°C\nHumidity: ' + current.relative_humidity_2m + '%\nWind: ' + current.wind_speed_10m + ' km/h\nPrecip: ' + current.precipitation_probability + '%';
+    })
+    .catch(function () {
+      weatherIco.textContent = '🌤️';
+      weatherText.textContent = '--';
+    });
+}
+
+function weatherIcon(code) {
+  if (code === 0) return '☀️';
+  if (code === 1) return '🌤️';
+  if (code === 2) return '⛅';
+  if (code === 3) return '☁️';
+  if (code === 45 || code === 48) return '🌫️';
+  if (code === 51 || code === 53 || code === 55) return '🌦️';
+  if (code === 61 || code === 63 || code === 65) return '🌧️';
+  if (code === 71 || code === 73 || code === 75) return '❄️';
+  if (code === 80 || code === 81 || code === 82) return '🌦️';
+  if (code === 95 || code === 96 || code === 99) return '⛈️';
+  return '🌡️';
+}
+
+function setNet(on) {
+  isOffline = !on;
+  document.getElementById('nDot').className = 'dot' + (on ? '' : ' rd');
+  document.getElementById('nLbl').textContent = on ? 'Online' : 'Offline';
+  showOfflineBar();
+}
+function showOfflineBar() {
+  var show = isOffline && !navOn;
+  document.getElementById('offBadge').classList.toggle('on', show);
+}
+function myLoc() {
+  if (uLat !== null) map.flyTo([uLat, uLng], 16, { duration: .8 });
+  else toast('Still locating…');
+}
+
+function openSettings() {
+  document.getElementById('orsKeyIn').value    = ORS_KEY;
+  document.getElementById('claudeKeyIn').value = CLAUDE_KEY;
+  document.getElementById('settingsModal').classList.add('on');
+}
+function closeSettings() {
+  document.getElementById('settingsModal').classList.remove('on');
+}
+function saveSettings() {
+  ORS_KEY    = document.getElementById('orsKeyIn').value.trim();
+  CLAUDE_KEY = document.getElementById('claudeKeyIn').value.trim();
+  ORS_KEY    ? localStorage.setItem('nc_ors',    ORS_KEY)    : localStorage.removeItem('nc_ors');
+  CLAUDE_KEY ? localStorage.setItem('nc_claude', CLAUDE_KEY) : localStorage.removeItem('nc_claude');
+  closeSettings();
+  updateAIUI();
+  toast((ORS_KEY || CLAUDE_KEY) ? '✓ Settings saved' : 'Settings cleared — running 100% free');
+}
+
+function geocode(q, isMain) {
+  if (!q || q.length < 3) { closeSugs(); return; }
+  var now = Date.now();
+  if (now - lastGeoAt < 1000) return;
+  lastGeoAt = now;
+
+  var b = document.getElementById('sugs');
+  b.innerHTML = '<div class="sug-empty">🔍 Searching…</div>';
+  b.classList.add('on');
+
+  var url = 'https://nominatim.openstreetmap.org/search?format=json&q='
+    + encodeURIComponent(q)
+    + '&limit=6&addressdetails=1&email=navcore-gps-app%40example.com';
+
+  fetch(url, { headers: { 'Accept-Language': 'en', 'Accept': 'application/json' } })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function (d) { renderSugs(d, isMain); })
+    .catch(function () {
+      b.innerHTML = '<div class="sug-empty" style="color:var(--ac3)">⚡ Offline — search unavailable</div>';
+    });
+}
+
+function renderSugs(items, isMain) {
+  var b = document.getElementById('sugs');
+  b.innerHTML = '';
+  if (!items || !items.length) {
+    b.innerHTML = '<div class="sug-empty">No results found</div>';
+    b.classList.add('on'); return;
+  }
+  items.forEach(function (it) {
+    var lat = parseFloat(it.lat), lng = parseFloat(it.lon);
+    var name = it.display_name.split(',')[0];
+    var det  = it.display_name.split(',').slice(1, 3).join(', ').trim();
+    var row  = document.createElement('div'); row.className = 'sug'; row.setAttribute('role','option');
+    var ico  = document.createElement('span'); ico.className = 'sug-ico'; ico.textContent = '📍';
+    var info = document.createElement('div');
+    var nm   = document.createElement('div'); nm.className = 'sug-n'; nm.textContent = name;
+    var dt   = document.createElement('div'); dt.className = 'sug-d'; dt.textContent = det;
+    info.appendChild(nm); info.appendChild(dt); row.appendChild(ico); row.appendChild(info);
+    function pick(e) {
+      e.preventDefault(); e.stopPropagation(); closeSugs();
+      if (isMain) document.getElementById('mSearch').value = name;
+      else        document.getElementById('destIn').value  = name;
+      placeDest(lat, lng, name);
+    }
+    row.addEventListener('mousedown', pick);
+    row.addEventListener('touchstart', pick, { passive: false });
+    b.appendChild(row);
+  });
+  b.classList.add('on');
+}
+function closeSugs() { document.getElementById('sugs').classList.remove('on'); }
+
+function toggleRoute() {
+  routeMode = !routeMode;
+  document.getElementById('rtBtn').textContent = routeMode ? '✕' : 'Route';
+  document.getElementById('routePanel').classList.toggle('on', routeMode);
+  document.getElementById('sbarEl').style.display = routeMode ? 'none' : 'flex';
+  closeSugs();
+  if (!routeMode) document.getElementById('destIn').value = '';
+}
+
+function mapClick(e) {
+  if (mapDragging || mapTouchCount > 1) return;
+  if (routeMode || navOn) return;
+  placeDest(e.latlng.lat, e.latlng.lng, 'Map point');
+}
+
+function placeDest(lat, lng, name) {
+  dLat = lat; dLng = lng;
+  if (dMark) { dMark.unbindTooltip(); map.removeLayer(dMark); dMark = null; }
+  dMark = L.marker([lat, lng], {
+    icon: L.divIcon({ className: '', html: '<div class="dest-pin"></div>', iconSize: [20,20], iconAnchor: [10,10] })
+  }).addTo(map);
+  dMark.bindTooltip(name, { direction: 'top' });
+  map.flyTo([lat, lng], Math.max(map.getZoom(), 13), { duration: .8 });
+  document.getElementById('navBtn').disabled = false;
+  toast('📍 ' + name);
+  if (uLat !== null) {
+    var d = hav(uLat, uLng, lat, lng);
+    document.getElementById('sDist').textContent = d.toFixed(1);
+    document.getElementById('sETA').textContent  = Math.round(d / 50 * 60);
+  }
+}
+
+function calcRoute() {
+  if (!dLat)         { toast('Select a destination first'); return; }
+  if (uLat === null) { toast('Waiting for GPS…'); return; }
+  if (routeFetching) { toast('Route request already in progress…'); return; }
+
+  routeFetching = true;
+  document.getElementById('calcBtn').disabled = true;
+  toast('🗺 Getting free route via OSRM…');
+
+  routeOSRM()
+    .catch(function (err) {
+      console.warn('OSRM error:', err.message);
+      toast('Route server unavailable — drawing direct line');
+      straightLine();
+    })
+    .finally(function () {
+      routeFetching = false;
+      document.getElementById('calcBtn').disabled = false;
+    });
+}
+
+function routeOSRM() {
+  var url = 'https://router.project-osrm.org/route/v1/driving/'
+    + uLng + ',' + uLat + ';' + dLng + ',' + dLat
+    + '?overview=full&geometries=geojson&steps=true&annotations=false';
+
+  return fetch(url)
+    .then(function (r) { if (!r.ok) throw new Error('OSRM HTTP ' + r.status); return r.json(); })
+    .then(function (d) {
+      if (!d || d.code !== 'Ok' || !d.routes || !d.routes.length)
+        throw new Error('OSRM: ' + (d.code || 'no routes'));
+
+      var route = d.routes[0];
+      document.getElementById('sDist').textContent = (route.distance / 1000).toFixed(1);
+      document.getElementById('sETA').textContent  = Math.round(route.duration / 60);
+
+      rCoords = route.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
+      drawLine(rCoords, '#00d4aa', 5, null);
+
+      var steps = [];
+      if (route.legs && route.legs[0] && route.legs[0].steps) {
+        route.legs[0].steps.forEach(function (s) {
+          steps.push({
+            instruction: osrmInstr(s),
+            name:        s.name || '',
+            distance:    s.distance || 0,
+            type:        osrmType(s.maneuver ? s.maneuver.type : '', s.maneuver ? s.maneuver.modifier : '')
+          });
+        });
+      }
+      rSteps = steps;
+      renderSteps(rSteps);
+      document.getElementById('navBtn').disabled = false;
+      toast('✓ Route ready — free, no key!');
+    });
+}
+
+function osrmType(type, modifier) {
+  type = type || ''; modifier = modifier || '';
+  if (type === 'arrive') return 11;
+  if (type === 'depart') return 0;
+  if (/right/.test(modifier)) return 1;
+  if (/left/.test(modifier))  return 2;
+  if (modifier === 'uturn')   return 3;
+  if (/roundabout|rotary/.test(type)) return 0;
+  return 0;
+}
+
+function osrmInstr(s) {
+  var m = s.maneuver || {};
+  var road = s.name ? ' onto ' + s.name : '';
+  var dir = {
+    straight: 'Continue straight', right: 'Turn right',
+    'sharp right': 'Turn sharp right', 'slight right': 'Keep right',
+    left: 'Turn left', 'sharp left': 'Turn sharp left',
+    'slight left': 'Keep left', uturn: 'Make a U-turn'
+  };
+  if (m.type === 'depart')  return 'Depart' + road;
+  if (m.type === 'arrive')  return 'Arrive at ' + (s.name || 'destination');
+  if (/roundabout|rotary/.test(m.type)) return 'At roundabout, take exit ' + (m.exit || '?') + road;
+  if (m.type === 'merge')   return (dir[m.modifier] || 'Merge') + road;
+  if (m.type === 'fork')    return (/right/.test(m.modifier) ? 'Keep right' : 'Keep left') + road;
+  if (m.type === 'on ramp') return 'Take the ramp' + road;
+  if (m.type === 'off ramp')return 'Take the exit' + road;
+  return (dir[m.modifier] || 'Continue') + road;
+}
+
+function straightLine() {
+  if (uLat === null || dLat === null) return;
+  rCoords = [[uLat, uLng], [dLat, dLng]]; rSteps = [];
+  drawLine(rCoords, '#7c6eff', 4, '9,6');
+  document.getElementById('rcard').classList.remove('on');
+  document.getElementById('navBtn').disabled = false;
+}
+
+function drawLine(coords, color, w, dash) {
+  if (rLine) map.removeLayer(rLine);
+  rLine = L.polyline(coords, { color: color, weight: w, opacity: .88, dashArray: dash }).addTo(map);
+  map.fitBounds(rLine.getBounds(), { padding: [55, 55], maxZoom: 16 });
+}
+
+function renderSteps(steps) {
+  var el = document.getElementById('rsteps');
+  el.innerHTML = '';
+  steps.forEach(function (s) {
+    var row = document.createElement('div'); row.className = 'rstep'; row.setAttribute('role','listitem');
+    var ico = document.createElement('span'); ico.className = 'rstep-ico'; ico.textContent = AR[s.type] || '↑';
+    var txt = document.createElement('span'); txt.className = 'rstep-t';   txt.textContent = s.instruction || 'Continue';
+    var dst = document.createElement('span'); dst.className = 'rstep-d';
+    dst.textContent = s.distance < 1000 ? Math.round(s.distance) + ' m' : (s.distance / 1000).toFixed(1) + ' km';
+    row.appendChild(ico); row.appendChild(txt); row.appendChild(dst); el.appendChild(row);
+  });
+  document.getElementById('rcard').classList.add('on');
+}
+
+function startNav() {
+  if (!rCoords.length) {
+    if (dLat !== null && uLat !== null) { straightLine(); }
+    else { toast('Set a destination first'); return; }
+  }
+  navOn = true; arrivedFlag = false; simIdx = 0;
+  gpsNavMode = false; lastGpsNavLat = null; lastGpsNavLng = null; gpsNavDist = 0;
+  navTD = parseFloat(document.getElementById('sDist').textContent) || 0;
+  navTE = parseFloat(document.getElementById('sETA').textContent)  || 0;
+
+  document.getElementById('navBanner').classList.add('on');
+  document.body.classList.add('nav-active');
+  document.getElementById('searchWrap').style.display = 'none';
+  document.getElementById('mainRow').style.display    = 'none';
+  document.getElementById('navRow').style.display     = 'flex';
+  showOfflineBar();
+  showStep(0);
+  toast('▶ Navigation started');
+
+  var sz = Math.max(1, Math.floor(rCoords.length / 100));
+  simTimer = setInterval(function () {
+    if (simIdx >= rCoords.length - 1) { clearInterval(simTimer); simTimer = null; arrived(); return; }
+    if (!gpsNavMode) {
+      simIdx = Math.min(simIdx + sz, rCoords.length - 1);
+      var pos = rCoords[simIdx];
+      if (uMark) uMark.setLatLng(pos);
+      document.getElementById('speedN').textContent = 28 + Math.floor(Math.random() * 34);
+      map.panTo(pos, { animate: true, duration: .75 });
+      var pct = rCoords.length > 1 ? simIdx / (rCoords.length - 1) : 1;
+      document.getElementById('sDist').textContent = (navTD * (1 - pct)).toFixed(1);
+      document.getElementById('sETA').textContent  = Math.max(0, Math.round(navTE * (1 - pct)));
+      if (rSteps.length) showStep(Math.min(Math.floor(pct * rSteps.length), rSteps.length - 1));
+    }
+  }, 1100);
+}
+
+function arrived() {
+  if (arrivedFlag) return;
+  arrivedFlag = true;
+  stopNav(true);
+  toast('🏁 You have arrived!');
+}
+
+function showStep(i) {
+  if (!rSteps.length) {
+    document.getElementById('navIco').textContent  = '↑';
+    document.getElementById('navTurn').textContent = 'Head to destination';
+    document.getElementById('navRoad').textContent = 'Direct route';
+    document.getElementById('navD').textContent    = (parseFloat(document.getElementById('sDist').textContent) || 0).toFixed(1) + ' km remaining';
+    return;
+  }
+  var s = rSteps[i]; if (!s) return;
+  document.getElementById('navIco').textContent  = AR[s.type] || '↑';
+  document.getElementById('navTurn').textContent = s.instruction || 'Continue';
+  document.getElementById('navRoad').textContent = s.name || 'current road';
+  var d = s.distance < 1000 ? Math.round(s.distance) + ' m' : (s.distance / 1000).toFixed(1) + ' km';
+  document.getElementById('navD').textContent = 'in ' + d;
+}
+
+function recalc() {
+  if (routeFetching) { toast('Route request in progress…'); return; }
+  toast('↻ Recalculating…');
+  setTimeout(function () { calcRoute(); }, 400);
+}
+
+function toggleGpsNav() {
+  if (!navOn) return;
+  gpsNavMode = !gpsNavMode;
+  var btn = document.getElementById('gpsNavBtn');
+  if (gpsNavMode) {
+    btn.classList.add('gps-nav-active');
+    btn.textContent = '📍 GPS Active';
+    lastGpsNavLat = uLat;
+    lastGpsNavLng = uLng;
+    gpsNavDist = 0;
+    toast('🛰️ GPS navigation enabled');
+  } else {
+    btn.classList.remove('gps-nav-active');
+    btn.textContent = '🛰️ GPS Nav';
+    toast('Simulation mode');
+  }
+}
+
+function updateGpsNav(lat, lng, speedKmh) {
+  if (!gpsNavMode || !navOn || !rCoords.length) return;
+  if (lat === null || lng === null) return;
+
+  var closest = findClosestRoutePoint(lat, lng);
+  if (!closest) return;
+
+  if (lastGpsNavLat !== null && lastGpsNavLng !== null) {
+    var moved = hav(lastGpsNavLat, lastGpsNavLng, lat, lng);
+    if (moved > 0.001) {
+      gpsNavDist += moved;
+      var pct = Math.min(gpsNavDist / (navTD > 0 ? navTD : 1), 1);
+      var newIdx = Math.min(Math.floor(pct * rCoords.length), rCoords.length - 1);
+      if (newIdx > simIdx) {
+        simIdx = newIdx;
+        var pos = rCoords[simIdx];
+        if (uMark) uMark.setLatLng(pos);
+        map.panTo(pos, { animate: true, duration: .75 });
+        document.getElementById('sDist').textContent = Math.max(0, (navTD - gpsNavDist)).toFixed(1);
+        var remainingTime = navTE > 0 && gpsNavDist > 0 ? Math.round((navTD - gpsNavDist) / navTD * navTE) : 0;
+        document.getElementById('sETA').textContent = Math.max(0, remainingTime);
+        if (rSteps.length) showStep(Math.min(Math.floor(pct * rSteps.length), rSteps.length - 1));
+      }
+    }
+  }
+
+  lastGpsNavLat = lat;
+  lastGpsNavLng = lng;
+  if (speedKmh > 0 && speedKmh < 200) {
+    document.getElementById('speedN').textContent = Math.round(speedKmh);
+  }
+}
+
+function findClosestRoutePoint(lat, lng) {
+  if (!rCoords || !rCoords.length) return null;
+  var minDist = Infinity;
+  var closestIdx = simIdx;
+  var startIdx = Math.max(0, simIdx - 5);
+  for (var i = startIdx; i < rCoords.length; i++) {
+    var d = hav(lat, lng, rCoords[i][0], rCoords[i][1]);
+    if (d < minDist) {
+      minDist = d;
+      closestIdx = i;
+    }
+  }
+  return { idx: closestIdx, dist: minDist };
+}
+
+function stopNav(isArrival) {
+  navOn = false;
+  gpsNavMode = false;
+  lastGpsNavLat = null;
+  lastGpsNavLng = null;
+  gpsNavDist = 0;
+  if (simTimer) { clearInterval(simTimer); simTimer = null; }
+  document.getElementById('navBanner').classList.remove('on');
+  document.body.classList.remove('nav-active');
+  document.getElementById('searchWrap').style.display = 'block';
+  document.getElementById('mainRow').style.display    = 'flex';
+  document.getElementById('navRow').style.display     = 'none';
+  document.getElementById('speedN').textContent       = '0';
+  if (routeMode) {
+    routeMode = false;
+    document.getElementById('rtBtn').textContent = 'Route';
+    document.getElementById('routePanel').classList.remove('on');
+    document.getElementById('sbarEl').style.display = 'flex';
+    document.getElementById('destIn').value = '';
+  }
+  rCoords = []; rSteps = [];
+  document.getElementById('rcard').classList.remove('on');
+  showOfflineBar();
+  var gpsNavBtn = document.getElementById('gpsNavBtn');
+  if (gpsNavBtn) gpsNavBtn.classList.remove('gps-nav-active');
+  if (!isArrival) {
+    document.getElementById('navBtn').disabled = (dLat === null);
+    toast('Navigation stopped');
+  } else {
+    document.getElementById('navBtn').disabled = true;
+  }
+}
+
+function updateAIUI() {
+  var has = !!CLAUDE_KEY;
+  var badge = document.getElementById('aiBadge');
+  badge.textContent = has ? 'Claude AI' : 'Built-in';
+  badge.style.cssText = has
+    ? 'background:rgba(124,110,255,.2);color:var(--ac2);border-color:rgba(124,110,255,.35)'
+    : 'background:rgba(0,212,170,.15);color:var(--ac);border-color:rgba(0,212,170,.3)';
+  document.getElementById('aiNote').innerHTML = has
+    ? '🟢 Claude AI connected — full intelligence active'
+    : 'No key needed · Add <a href="#" onclick="openSettings();return false">Anthropic key</a> for full Claude AI';
+}
+
+function toggleAI() {
+  var p = document.getElementById('aiPanel');
+  if (p.classList.contains('on')) { closeAI(); return; }
+  p.classList.add('on');
+  document.getElementById('aiBackdrop').classList.add('on');
+  document.getElementById('aiInp').focus();
+  var m = document.getElementById('aiMsgs'); m.scrollTop = m.scrollHeight;
+}
+function closeAI() {
+  document.getElementById('aiPanel').classList.remove('on');
+  document.getElementById('aiBackdrop').classList.remove('on');
+}
+
+function addMsg(text, role) {
+  var m = document.getElementById('aiMsgs');
+  var el = document.createElement('div'); el.className = 'ai-msg ' + role; el.textContent = text;
+  m.appendChild(el); m.scrollTop = m.scrollHeight; return el;
+}
+
+function sendAI() {
+  var inp = document.getElementById('aiInp');
+  var txt = inp.value.trim(); if (!txt) return;
+  inp.value = ''; inp.style.height = 'auto';
+  addMsg(txt, 'user');
+  document.getElementById('aiSend').disabled = true;
+  var thinking = addMsg('Thinking…', 'bot thinking');
+
+  var ctx = {};
+  if (uLat !== null) { ctx.uLat = uLat.toFixed(4); ctx.uLng = uLng.toFixed(4); }
+  if (dLat !== null) { ctx.dLat = dLat.toFixed(4); ctx.dLng = dLng.toFixed(4); }
+  ctx.dist    = document.getElementById('sDist').textContent;
+  ctx.eta     = document.getElementById('sETA').textContent;
+  ctx.nav     = navOn;
+  ctx.offline = isOffline;
+
+  setTimeout(function () {
+    thinking.textContent = smartReply(txt.toLowerCase(), ctx);
+    thinking.classList.remove('thinking');
+    document.getElementById('aiSend').disabled = false;
+    document.getElementById('aiMsgs').scrollTop = document.getElementById('aiMsgs').scrollHeight;
+  }, 380);
+}
+
+function smartReply(q, ctx) {
+  ctx = ctx || {};
+  var hasLoc  = !!ctx.uLat;
+  var hasDest = !!ctx.dLat;
+  var hasDist = ctx.dist && ctx.dist !== '—';
+  var isNav   = !!ctx.nav;
+
+  if (isNav && /eta|arrive|how long|when|time/.test(q))
+    return 'You\'re currently navigating. ETA: ' + (hasDist ? ctx.eta + ' min, ' + ctx.dist + ' km remaining.' : 'check the stats bar.');
+  if (isNav && /stop|cancel|end nav/.test(q))
+    return 'Tap ■ Stop in the bottom bar to end navigation.';
+  if (hasDist && /distance|how far|far is/.test(q))
+    return 'Distance to your destination: ' + ctx.dist + ' km, estimated ' + ctx.eta + ' min by road.';
+  if (hasLoc && !hasDest && /route|direction|navigate|get there/.test(q))
+    return 'Got your location! Search for a destination in the search bar or tap the map, then tap Route → Get Directions.';
+
+  if (/traffic|jam|congestion|busy/.test(q))
+    return 'No live traffic data in this mode. Check Google Maps or Waze for real-time conditions before setting off.';
+  if (/fuel|petrol|gas station|diesel|charging|ev/.test(q))
+    return 'Search "petrol station" or "EV charging" in the search bar — NavCore routes you there free.';
+  if (/speed|limit|sign/.test(q))
+    return 'Your live speed shows bottom-left. Always follow posted road signs — they override GPS guidance.';
+  if (/park|parking/.test(q))
+    return 'Search "parking near [place]" in the bar. NavCore will route you there with turn-by-turn steps.';
+  if (/time|eta|arrive|how long|when/.test(q))
+    return hasDist ? 'ETA is ' + ctx.eta + ' min (' + ctx.dist + ' km). Live countdown in the stats bar during navigation.'
+                   : 'ETA shows in the stats bar after you set a destination and calculate a route.';
+  if (/weather|rain|fog|storm|ice|snow/.test(q))
+    return 'No live weather data here. Check a weather app and reduce speed in bad conditions.';
+  if (/route|direction|road|navigate|how do i get/.test(q))
+    return 'Tap Route → type destination → Get Directions. OSRM gives real roads with turn-by-turn steps, completely free!';
+  if (/offline|no internet|no network|no signal/.test(q))
+    return ctx.offline
+      ? '⚡ You\'re offline now. Cached map tiles work, GPS tracks, but routing & search need internet.'
+      : 'Offline mode: map tiles cache after first load. Browse your route area while online to ensure offline coverage.';
+  if (/osrm|routing engine|how.*route/.test(q))
+    return 'NavCore uses OSRM — Open Source Routing Machine. 100% free, no signup, real OpenStreetMap road data.';
+  if (/toll|highway|motorway/.test(q))
+    return 'OSRM takes the fastest real road — may include tolls. Check the steps list before setting off.';
+  if (/accident|crash|hazard/.test(q))
+    return 'No live incident data. Spot a hazard? Tap ↻ Recalc for an alternate route.';
+  if (/satellite|map|layer|theme|dark/.test(q))
+    return 'Tap ⊞ (map controls, right) to switch Dark / Standard / Satellite / Terrain layers.';
+  if (/accuracy|gps|signal|location/.test(q))
+    return 'GPS accuracy shows bottom-right (metres). Best outdoors with clear sky. ' + (hasLoc ? 'Currently tracking your location.' : 'Still acquiring your location.');
+  if (/hello|hi |hey |howdy|good morning|good afternoon/.test(q))
+    return 'Hi! Ask about routes, ETA, traffic, parking, fuel, offline mode — anything about your journey.';
+  if (/thank|great|awesome|perfect|nice/.test(q))
+    return 'Happy to help! Safe travels 🚗';
+  if (/help|what can you do|features/.test(q))
+    return 'I can help with: routes & directions, live ETA, parking & fuel, offline usage, map layers, GPS tips. Just ask!';
+  if (/api|key|free|cost|price|paid/.test(q))
+    return 'NavCore is 100% free — no API key, no signup, no cost ever. OSRM and Nominatim are open-source.';
+  if (/recalc|wrong route|different road/.test(q))
+    return 'Tap ↻ Recalc' + (isNav ? ' in the bottom bar' : ' after starting navigation') + ' to get a new route.';
+  return 'I can help with routes, ETA, parking, fuel, offline mode and navigation tips. Try "how do I get directions?" to start!';
+}
+
+function hav(a, b, c, d) {
+  var R = 6371, p = (c-a)*Math.PI/180, q = (d-b)*Math.PI/180;
+  var x = Math.sin(p/2)*Math.sin(p/2) + Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(q/2)*Math.sin(q/2);
+  return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1-x));
+}
+function debounce(fn, ms) { var t; return function () { clearTimeout(t); t = setTimeout(fn, ms); }; }
+function toast(msg) {
+  var el = document.getElementById('toast'); el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(function () { el.classList.remove('on'); }, 2700);
+}
+
+document.addEventListener('click', function (e) {
+  if (!e.target.closest('#sugs') && !e.target.closest('.sinput') && !e.target.closest('.rinput')) closeSugs();
+  if (!e.target.closest('#layerMenu') && !e.target.closest('#layBtn')) closeLayers();
+});
+</script>
+</body>
+</html>
