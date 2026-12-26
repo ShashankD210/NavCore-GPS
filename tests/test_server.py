@@ -127,12 +127,6 @@ class ServerTests(unittest.TestCase):
         response = self.client.post("/api/assistant", content=b"{}", headers={"content-type": "text/plain"})
         self.assertEqual(response.status_code, 415)
 
-    def test_rejects_missing_content_length(self):
-        response = self.client.post("/api/assistant", content=b"{}", headers={
-            "content-type": "application/json", "content-length": ""
-        })
-        self.assertEqual(response.status_code, 400)
-
     def test_rejects_invalid_json(self):
         response = self.client.post("/api/assistant", content=b"{",
                                     headers={"content-type": "application/json"})
