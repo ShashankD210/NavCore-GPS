@@ -11,6 +11,7 @@ A lightweight GPS navigation web application using OpenStreetMap data, browser g
 - **Opt-in map tile cache** — Caches viewed tiles from a same-origin self-hosted `/tiles/{z}/{x}/{y}.png` endpoint, capped at 300 entries. No bulk prefetching.
 - **Secure AI backend** — Optional same-origin `/api/assistant` endpoint; provider credentials stay on the server.
 - **Shared rate limiting** — Optional Redis fixed-window counters for consistent assistant limits across app replicas; in-memory limiting remains the local default.
+- **AI daily usage guard** — Optional daily request ceiling, shared through Redis across replicas or enforced per process for local development.
 - **Automated checks** — Python unit tests, Node.js GPS/routing tests, HTML/JavaScript syntax validation, Docker build checks, and CodeQL analysis.
 
 ## Quick Start
@@ -81,6 +82,8 @@ docker compose --profile redis up --build -d
 Redis is not published to the host; it is reachable only on the private Compose network, requires authentication, persists its data, and has memory/CPU/process limits. Do not use an empty or example password. The app uses an atomic Redis counter with a 60-second expiry; all replicas sharing the same Redis instance enforce the same limit. If Redis is configured but unavailable, assistant requests fail closed with HTTP 503 rather than silently switching to weaker per-process limits. The `/readyz` endpoint and app health check also report the unavailable dependency. Leave `REDIS_URL` empty to use the local in-memory limiter.
 
 The rate limiter is not user authentication. For public consumer access, add an identity provider or authenticated API gateway with per-user quotas and abuse controls before enabling expensive AI features. Do not put a shared bearer secret in browser JavaScript.
+
+Set `NAVCORE_AI_DAILY_REQUEST_LIMIT` to a positive integer to cap assistant-provider attempts per UTC day (for example, `250`); `0` disables the ceiling. With Redis configured, the counter is atomic and shared across app replicas, and the endpoint fails closed with HTTP 503 if that shared budget cannot be checked. Without Redis, the limit is process-local and is not a reliable global cap for multi-replica deployments. This is a request-count guard, not a currency-denominated billing limit: configure provider-side budgets and alerts separately. It does not provide per-user quotas until requests are authenticated and associated with verified user identities.
 
 Caddy adds HSTS and baseline security headers, caps assistant request bodies at the edge, and proxies to the private app service. It overwrites X-Forwarded-For with the actual TCP peer address; the app trusts a single forwarded IP only when NAVCORE_TRUST_PROXY is enabled and its direct peer is private. This is enabled only in the Compose app service, which is not published to the host. Do not enable proxy trust for a directly reachable app or an edge proxy that does not sanitize this header. The application enforces its own body limit and connection timeout. The Compose stack applies memory, CPU, and process-count limits; tune them to your host and workload. Keep Docker and the host OS patched, back up persistent volumes, and monitor container health and provider usage.
 
