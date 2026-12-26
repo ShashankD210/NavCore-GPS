@@ -5,6 +5,7 @@ This stdlib server is for local development and private deployments behind a
 proper TLS reverse proxy. Use a production WSGI/ASGI server for public traffic.
 """
 import hashlib
+import ipaddress
 import hmac
 import json
 import mimetypes
@@ -26,12 +27,24 @@ RATE_WINDOW = 60
 RATE_LIMIT = 10
 MAX_TRACKED_CLIENTS = 10_000
 RATE_LIMIT_SECRET = os.environ.get("NAVCORE_RATE_LIMIT_SECRET") or secrets.token_hex(32)
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+TRUST_PROXY = os.environ.get("NAVCORE_TRUST_PROXY", "").lower() in ("1", "true", "yes")
 _requests = defaultdict(deque)
 _rate_limit_lock = threading.Lock()
+_redis_client = None
+_redis_client_lock = threading.Lock()
+
+_REDIS_INCREMENT_SCRIPT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+return count
+"""
 
 
 def _client_bucket_key(address):
-    """Use a keyed digest so raw client IP addresses are not retained in memory."""
+    """Use a keyed digest so raw client IP addresses are not retained."""
     return hmac.new(
         RATE_LIMIT_SECRET.encode("utf-8"),
         str(address).encode("utf-8"),
@@ -39,8 +52,62 @@ def _client_bucket_key(address):
     ).hexdigest()
 
 
+def _effective_client_address(peer_address, forwarded_for, trust_proxy=False):
+    """Trust one forwarded IP only from a private reverse-proxy peer.
+
+    Enable this only when the application is isolated from direct public access
+    and the proxy overwrites X-Forwarded-For rather than appending client input.
+    """
+    try:
+        peer = ipaddress.ip_address(str(peer_address))
+    except ValueError:
+        return str(peer_address)
+    if not trust_proxy or not peer.is_private or not forwarded_for:
+        return str(peer)
+    candidate = forwarded_for.strip()
+    if "," in candidate:
+        return str(peer)
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return str(peer)
+
+
+def _get_redis_client():
+    """Create one lazy Redis connection pool; no Redis dependency when unset."""
+    global _redis_client
+    if not REDIS_URL:
+        return None
+    if _redis_client is None:
+        with _redis_client_lock:
+            if _redis_client is None:
+                try:
+                    import redis
+                except ImportError as exc:
+                    raise RuntimeError("REDIS_URL is set but the redis package is unavailable") from exc
+                _redis_client = redis.Redis.from_url(
+                    REDIS_URL,
+                    socket_connect_timeout=2,
+                    socket_timeout=2,
+                    health_check_interval=30,
+                    decode_responses=True,
+                )
+    return _redis_client
+
+
+def _redis_rate_limit(redis_client, bucket_key):
+    """Atomically increment a fixed-window counter shared by all app instances."""
+    count = redis_client.eval(
+        _REDIS_INCREMENT_SCRIPT,
+        1,
+        "navcore:assistant:rate:" + bucket_key,
+        RATE_WINDOW,
+    )
+    return int(count) <= RATE_LIMIT
+
+
 def _prune_rate_limits(now):
-    """Drop expired buckets and bound memory under high-cardinality traffic."""
+    """Drop expired local buckets and bound memory under high-cardinality traffic."""
     for key, bucket in list(_requests.items()):
         while bucket and now - bucket[0] > RATE_WINDOW:
             bucket.popleft()
@@ -52,10 +119,31 @@ def _prune_rate_limits(now):
             _requests.pop(key, None)
 
 
+def _check_rate_limit(client_address):
+    """Use Redis when configured; fail closed if shared limiting is unavailable."""
+    bucket_key = _client_bucket_key(client_address)
+    redis_client = _get_redis_client()
+    if redis_client is not None:
+        try:
+            return _redis_rate_limit(redis_client, bucket_key)
+        except Exception as exc:
+            raise RuntimeError("Shared rate limiter is unavailable") from exc
+
+    now = time.monotonic()
+    with _rate_limit_lock:
+        _prune_rate_limits(now)
+        if bucket_key not in _requests and len(_requests) >= MAX_TRACKED_CLIENTS:
+            raise RuntimeError("Local rate limiter is at capacity")
+        bucket = _requests[bucket_key]
+        if len(bucket) >= RATE_LIMIT:
+            return False
+        bucket.append(now)
+        return True
+
+
 class NavCoreHandler(SimpleHTTPRequestHandler):
     def setup(self):
         super().setup()
-        # Prevent slow clients from holding a worker thread indefinitely.
         self.connection.settimeout(10)
 
     def __init__(self, *args, **kwargs):
@@ -78,7 +166,20 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         if self.path == "/healthz":
-            self._json(200, {"status": "ok", "ai_configured": bool(os.environ.get("OPENAI_API_KEY"))})
+            self._json(200, {
+                "status": "ok",
+                "ai_configured": bool(os.environ.get("OPENAI_API_KEY")),
+                "rate_limit_backend": "redis" if REDIS_URL else "memory",
+            })
+            return
+        if self.path == "/readyz":
+            if REDIS_URL:
+                try:
+                    _get_redis_client().ping()
+                except Exception:
+                    self._json(503, {"status": "not_ready", "reason": "shared_rate_limiter_unavailable"})
+                    return
+            self._json(200, {"status": "ready"})
             return
         super().do_GET()
 
@@ -107,18 +208,19 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
             self._json(413, {"error": "Request must be between 1 byte and 8 KB"})
             return
 
-        now = time.monotonic()
-        bucket_key = _client_bucket_key(self.client_address[0])
-        with _rate_limit_lock:
-            _prune_rate_limits(now)
-            if bucket_key not in _requests and len(_requests) >= MAX_TRACKED_CLIENTS:
-                self._json(503, {"error": "Assistant is temporarily busy. Try again shortly."})
-                return
-            bucket = _requests[bucket_key]
-            if len(bucket) >= RATE_LIMIT:
-                self._json(429, {"error": "Too many assistant requests. Try again shortly."})
-                return
-            bucket.append(now)
+        try:
+            client_address = _effective_client_address(
+                self.client_address[0],
+                self.headers.get("X-Forwarded-For"),
+                TRUST_PROXY,
+            )
+            allowed = _check_rate_limit(client_address)
+        except RuntimeError:
+            self._json(503, {"error": "Assistant protection is temporarily unavailable. Try again shortly."})
+            return
+        if not allowed:
+            self._json(429, {"error": "Too many assistant requests. Try again shortly."})
+            return
 
         try:
             payload = json.loads(self.rfile.read(length))
