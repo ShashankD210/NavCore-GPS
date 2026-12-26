@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
@@ -120,7 +121,13 @@ def restore(source, confirmation):
     if manifest.get("format") != 1 or not manifest.get("volumes"):
         raise ValueError("Unsupported or empty NavCore backup manifest.")
     for entry in manifest["volumes"]:
-        archive = source / entry["archive"]
+        volume = entry.get("volume", "")
+        archive_name = entry.get("archive", "")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", volume):
+            raise ValueError("Backup manifest contains an invalid Docker volume name.")
+        if not archive_name or Path(archive_name).name != archive_name or not archive_name.endswith(".tar.gz"):
+            raise ValueError("Backup manifest contains an invalid archive filename.")
+        archive = source / archive_name
         if not archive.is_file() or sha256(archive) != entry["sha256"]:
             raise ValueError(f"Backup archive missing or checksum mismatch: {entry['archive']}")
         validate_archive(archive)
