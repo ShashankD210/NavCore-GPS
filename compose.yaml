@@ -69,8 +69,7 @@ services:
     env_file:
       - .env
     command: >
-      sh -c 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
-      --maxmemory 64mb --maxmemory-policy noeviction'
+      sh -c 'test -n "$REDIS_PASSWORD" || { echo "REDIS_PASSWORD must be set" >&2; exit 1; }; exec redis-server --appendonly yes --requirepass "$REDIS_PASSWORD" --maxmemory 64mb --maxmemory-policy noeviction'
     mem_limit: 96m
     cpus: 0.5
     pids_limit: 32
