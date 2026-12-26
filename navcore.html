@@ -552,7 +552,7 @@ function setTileCaching(enabled) {
   tileCachingEnabled = !!enabled;
   localStorage.setItem("nc_tile_cache",tileCachingEnabled ? "1" : "0");
   if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:"SET_TILE_CACHE",enabled:tileCachingEnabled});
-  toast(tileCachingEnabled ? "Tile caching enabled for viewed areas" : "Tile caching disabled");
+  toast(tileCachingEnabled ? "Caching enabled for configured self-hosted /tiles" : "Tile caching disabled");
 }
 function clearTileCache() {
   if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:"CLEAR_TILE_CACHE"});
