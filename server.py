@@ -4,6 +4,7 @@
 This stdlib server is for local development and private deployments behind a
 proper TLS reverse proxy. Use a production WSGI/ASGI server for public traffic.
 """
+import datetime
 import hashlib
 import ipaddress
 import hmac
@@ -13,6 +14,7 @@ import os
 import secrets
 import threading
 import time
+import uuid
 from collections import defaultdict, deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -150,6 +152,9 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
     def end_headers(self):
+        request_id = getattr(self, "_request_id", None)
+        if request_id:
+            self.send_header("X-Request-ID", request_id)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Permissions-Policy", "geolocation=(self)")
@@ -161,18 +166,43 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         return any(part.startswith(".") for part in path.split("/") if part)
 
+    def _observe_request(self, handler):
+        self._request_id = uuid.uuid4().hex
+        self._request_started = time.monotonic()
+        self._response_status = 500
+        try:
+            handler()
+        finally:
+            event = {
+                "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "event": "http_request",
+                "request_id": self._request_id,
+                "method": self.command,
+                "path": urlsplit(self.path).path,
+                "status": self._response_status,
+                "duration_ms": round((time.monotonic() - self._request_started) * 1000, 2),
+            }
+            print(json.dumps(event, separators=(",", ":")), flush=True)
+
+    def send_response(self, code, message=None):
+        self._response_status = code
+        super().send_response(code, message)
+
     def do_GET(self):
+        self._observe_request(self._do_get)
+
+    def _do_get(self):
         if self._is_private_path():
             self.send_error(404)
             return
-        if self.path == "/healthz":
+        if urlsplit(self.path).path == "/healthz":
             self._json(200, {
                 "status": "ok",
                 "ai_configured": bool(os.environ.get("OPENAI_API_KEY")),
                 "rate_limit_backend": "redis" if REDIS_URL else "memory",
             })
             return
-        if self.path == "/readyz":
+        if urlsplit(self.path).path == "/readyz":
             if REDIS_URL:
                 try:
                     _get_redis_client().ping()
@@ -184,13 +214,19 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_HEAD(self):
+        self._observe_request(self._do_head)
+
+    def _do_head(self):
         if self._is_private_path():
             self.send_error(404)
             return
         super().do_HEAD()
 
     def do_POST(self):
-        if self.path != "/api/assistant":
+        self._observe_request(self._do_post)
+
+    def _do_post(self):
+        if urlsplit(self.path).path != "/api/assistant":
             self.send_error(404)
             return
         if not self.headers.get("Content-Type", "").lower().startswith("application/json"):
@@ -285,8 +321,9 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, fmt, *args):
-        if self.path != "/api/assistant":
-            super().log_message(fmt, *args)
+        # Request metadata is emitted once by _observe_request as structured JSON.
+        # Avoid the default formatter, which includes unstructured client details.
+        return
 
 
 if __name__ == "__main__":

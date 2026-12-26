@@ -73,6 +73,18 @@ The rate limiter is not user authentication. For public consumer access, add an 
 
 Caddy adds HSTS and baseline security headers, caps assistant request bodies at the edge, and proxies to the private app service. It overwrites X-Forwarded-For with the actual TCP peer address; the app trusts a single forwarded IP only when NAVCORE_TRUST_PROXY is enabled and its direct peer is private. This is enabled only in the Compose app service, which is not published to the host. Do not enable proxy trust for a directly reachable app or an edge proxy that does not sanitize this header. The application enforces its own body limit and connection timeout. The Compose stack applies memory, CPU, and process-count limits; tune them to your host and workload. Keep Docker and the host OS patched, back up persistent volumes, and monitor container health and provider usage.
 
+## Operations, observability, and recovery
+
+The application emits one-line JSON request events to stdout for GET, HEAD, and POST requests. Events include a generated request ID, method, URL path (without query parameters), response status, UTC timestamp, and duration. They deliberately omit client IP addresses, request bodies, authorization headers, and query strings. Responses include the matching `X-Request-ID` header so an operator can correlate a browser report with container logs. Compose uses Docker's rotating `local` log driver with a 10 MB size and five-file retention per service; forward logs to a protected centralized log service for longer retention and alerting.
+
+Check `/healthz` for process health and `/readyz` for readiness, including the configured Redis dependency. Alert on repeated 5xx responses, 429 spikes, failed readiness checks, container restarts, and Redis memory pressure. Do not expose log aggregation or monitoring dashboards publicly without authentication.
+
+Before public launch, put an authenticated identity-aware gateway (for example, an OIDC-capable gateway or managed access proxy) in front of the app and enforce per-user quotas there. The current assistant endpoint has abuse protection but no user authentication; the rate limiter is not an identity system. Keep provider keys in server-side secrets, restrict who can deploy or read them, and configure provider-side project budgets/usage notifications plus independent billing alerts. Provider budget notifications may not be a hard spending cap, so retain application-side quotas and monitor actual usage.
+
+Back up persistent Caddy and Redis volumes using a tested host-level backup process. For Redis, use Redis persistence/AOF and periodically test restore into an isolated instance before relying on it for shared rate-limit state. Rate-limit data is ephemeral protection state, so after a restore expect counters to reflect the restored snapshot rather than an exact live count.
+
+The included Python HTTP server remains a small deployment server, not a production ASGI/WSGI application server. Before scaling public traffic, migrate the handler to an ASGI framework/server or a production WSGI-compatible application with equivalent request limits, readiness semantics, proxy trust boundaries, and tests. Do not simply place Gunicorn around the current `BaseHTTPRequestHandler`; it is not a WSGI application.
+
 ## Optional AI Configuration
 
 The assistant endpoint applies an 8 KB request-body limit, a 2,000-character message limit, rate limiting, a provider timeout, and a 1 MB provider-response limit. Client IPs are HMACed before rate-limit storage. Use Redis for shared limits across replicas; the local limiter is process-local.
