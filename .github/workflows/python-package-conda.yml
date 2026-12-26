@@ -32,3 +32,8 @@ jobs:
         run: |
           node --check navcore-core.js
           node --check sw.js
+
+      - name: Check Python entry points compile
+        run: python -m py_compile server.py generate_secret.py validate.py
+      - name: Build container image
+        run: docker build --tag navcore-gps:ci .
