@@ -8,7 +8,7 @@ A lightweight GPS navigation web application using OpenStreetMap data, browser g
 - **Route alternatives** — Request up to three OSRM driving routes, compare distance and ETA, and choose one.
 - **Off-route recovery** — GPS navigation detects significant deviation and requests a fresh route with a cooldown.
 - **Offline app shell** — Service Worker caches the app shell and supported static assets.
-- **Opt-in map tile cache** — Caches viewed tiles from supported tile hosts, capped at 300 entries. No bulk prefetching.
+- **Opt-in map tile cache** — Caches viewed tiles from a same-origin self-hosted `/tiles/{z}/{x}/{y}.png` endpoint, capped at 300 entries. No bulk prefetching.
 - **Secure AI backend** — Optional same-origin `/api/assistant` endpoint; provider credentials stay on the server.
 - **Automated checks** — Python unit tests, Node.js GPS/routing tests, and HTML/JavaScript syntax validation.
 
@@ -37,9 +37,9 @@ The assistant endpoint applies an 8 KB request-body limit, a 2,000-character mes
 
 ## Offline Maps and Tile Caching
 
-NavCore registers `sw.js` on secure origins (HTTPS or localhost). The app shell and selected third-party static assets can be cached. Map tile caching is **off by default** and must be enabled in Settings. While enabled, tiles are cached only as they are viewed and the cache is bounded to 300 entries; users can clear it from Settings.
+NavCore registers `sw.js` on secure origins (HTTPS or localhost). The app shell and selected third-party static assets can be cached. Map tile caching is **off by default** and must be enabled in Settings. The Service Worker only caches same-origin tile requests under `/tiles/{z}/{x}/{y}.png`, only as they are viewed, and caps the cache at 300 entries; users can clear it from Settings. Point the map layer at a self-hosted or contractually licensed tile endpoint using that path pattern to enable offline tile reuse.
 
-This is best-effort offline support, not a downloadable offline map package. Public tile providers have different licensing, attribution, caching, and offline-use rules. Check the provider's current terms before enabling caching for that source; use a provider that explicitly permits the intended use or host tiles yourself. Do not bulk-download tiles. Cached tiles can be evicted, and search, routing, reverse geocoding, and weather still need a network connection.
+This is best-effort offline support, not a downloadable offline map package. Public tile providers have different licensing and caching rules, and some explicitly prohibit offline use or real-time navigation. NavCore therefore does not cache public tile hosts by default. OpenStreetMap's standard tile service prohibits offline use; CARTO's basemap terms restrict real-time turn-by-turn navigation and limit end-user cache retention. Use self-hosted tiles or a provider whose licence explicitly permits both this navigation use and client-side caching. Do not bulk-download tiles. Cached tiles can be evicted, and search, routing, reverse geocoding, and weather still need a network connection.
 
 GPS may continue offline if the device and browser provide location updates. Geolocation requires HTTPS except on localhost and can be paused in NavCore or revoked through browser site permissions.
 
