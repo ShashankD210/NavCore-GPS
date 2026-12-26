@@ -241,7 +241,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
   <button class="mb" id="layBtn" onclick="toggleLayers()" title="Map layers" aria-label="Map layers">⊞</button>
 </div>
 <div class="layer-menu" id="layerMenu" role="menu">
-  <div class="li" onclick="setLayer('dark')"     role="menuitem"><span class="ld" style="background:#252a3a"></span>Dark</div>
+  <button class="li" type="button" aria-pressed="false" onclick="setLayer('dark')" role="menuitem"><span class="ld" style="background:#252a3a"></span>Dark</button>
   <button class="li on" type="button" aria-pressed="true" onclick="setLayer('standard')" role="menuitem"><span class="ld" style="background:#4a78c8"></span>Standard</button>
   <button class="li" type="button" aria-pressed="false" onclick="setLayer('satellite')" role="menuitem"><span class="ld" style="background:#3a6430"></span>Satellite</button>
   <button class="li" type="button" aria-pressed="false" onclick="setLayer('topo')" role="menuitem"><span class="ld" style="background:#8b6914"></span>Terrain</button>
