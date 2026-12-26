@@ -5,6 +5,7 @@ This stdlib server is for local development and private deployments behind a
 proper TLS reverse proxy. Use a production WSGI/ASGI server for public traffic.
 """
 import hashlib
+import ipaddress
 import hmac
 import json
 import mimetypes
@@ -27,6 +28,7 @@ RATE_LIMIT = 10
 MAX_TRACKED_CLIENTS = 10_000
 RATE_LIMIT_SECRET = os.environ.get("NAVCORE_RATE_LIMIT_SECRET") or secrets.token_hex(32)
 REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+TRUST_PROXY = os.environ.get("NAVCORE_TRUST_PROXY", "").lower() in ("1", "true", "yes")
 _requests = defaultdict(deque)
 _rate_limit_lock = threading.Lock()
 _redis_client = None
@@ -48,6 +50,27 @@ def _client_bucket_key(address):
         str(address).encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
+
+
+def _effective_client_address(peer_address, forwarded_for, trust_proxy=False):
+    """Trust one forwarded IP only from a private reverse-proxy peer.
+
+    Enable this only when the application is isolated from direct public access
+    and the proxy overwrites X-Forwarded-For rather than appending client input.
+    """
+    try:
+        peer = ipaddress.ip_address(str(peer_address))
+    except ValueError:
+        return str(peer_address)
+    if not trust_proxy or not peer.is_private or not forwarded_for:
+        return str(peer)
+    candidate = forwarded_for.strip()
+    if "," in candidate:
+        return str(peer)
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return str(peer)
 
 
 def _get_redis_client():
@@ -186,7 +209,12 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
             return
 
         try:
-            allowed = _check_rate_limit(self.client_address[0])
+            client_address = _effective_client_address(
+                self.client_address[0],
+                self.headers.get("X-Forwarded-For"),
+                TRUST_PROXY,
+            )
+            allowed = _check_rate_limit(client_address)
         except RuntimeError:
             self._json(503, {"error": "Assistant protection is temporarily unavailable. Try again shortly."})
             return
