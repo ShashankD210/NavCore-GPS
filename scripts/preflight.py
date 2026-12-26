@@ -39,9 +39,12 @@ def validate(values, env_path=None):
     errors = []
     warnings = []
     domain = values.get("NAVCORE_DOMAIN", "").strip()
-    if not domain or not DOMAIN_RE.fullmatch(domain) or domain.lower() in {
-        "example.com", "example.org", "localhost"
-    }:
+    if (
+        not domain
+        or not DOMAIN_RE.fullmatch(domain)
+        or domain.lower() in {"example.com", "example.org", "localhost"}
+        or domain.lower().endswith((".example", ".example.com", ".example.org"))
+    ):
         errors.append("NAVCORE_DOMAIN must be a real fully-qualified domain (not an example or localhost value).")
 
     secret = values.get("NAVCORE_RATE_LIMIT_SECRET", "")
