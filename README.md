@@ -1,98 +1,78 @@
 # NavCore GPS
 
-A free, offline-capable GPS navigation web application with turn-by-turn directions, real-time GPS tracking, and an AI assistant.
+A lightweight, single-file GPS navigation web application using OpenStreetMap data, public routing services, browser geolocation, and a built-in rule-based navigation helper.
 
 ## Features
 
-- **Free Routing** — No API key required. Uses OpenStreetMap data via OSRM.
-- **Turn-by-turn navigation** — Real road directions with step-by-step instructions.
-- **Live GPS tracking** — Real-time location, speed, and accuracy on the map.
-- **Current location display** — Shows coordinates and place name in the header via reverse geocoding.
-- **Weather conditions** — Live weather icon, temperature, humidity, wind, and precipitation probability for current location.
-- **GPS navigation mode** — Switch from simulation to real GPS-based turn-by-turn navigation.
-- **Offline-ready** — Cached map tiles work without internet. GPS continues offline.
-- **AI Assistant** — Built-in navigation intelligence. Optional Claude AI with API key.
-- **Multiple map layers** — Dark, Standard, Satellite, and Terrain views.
-- **Destination search** — Nominatim-powered search with autocomplete suggestions.
-- **Responsive design** — Mobile-first PWA-ready interface.
+- **Free routing** — OSRM public routing by default; no API key required.
+- **Turn-by-turn directions** — Road routes and maneuver instructions from OSRM.
+- **Live GPS tracking** — Browser geolocation, speed, and reported accuracy.
+- **Location lookup** — Reverse geocoding with Nominatim.
+- **Weather** — Current conditions from Open-Meteo when online.
+- **Navigation modes** — Route simulation and GPS-based progress tracking.
+- **Map layers** — Dark, Standard, Satellite, and Terrain.
+- **Destination search** — Nominatim search suggestions.
+- **Built-in navigation helper** — Rule-based answers for common navigation questions; it is not a connected LLM service.
+- **Optional routing upgrade** — OpenRouteService credentials can be configured locally in browser storage.
 
 ## Files
 
 | File | Description |
 |------|-------------|
-| `navcore.html` | **Single-file release (v4.0).** Contains all features: routing, GPS, AI assistant, settings, and accessibility fixes. |
+| `navcore.html` | Single-file application containing the UI, map, routing, GPS, and navigation helper. |
 | `navcore-documentation.docx` | Project documentation. |
 | `install.sh` | Linux / macOS install & run script. |
-| `install.bat` | Windows (Command Prompt) install & run script. |
-| `install.ps1` | Windows (PowerShell) install & run script. |
-| `validate.py` | HTML/JS validation script. |
+| `install.bat` | Windows Command Prompt install & run script. |
+| `install.ps1` | Windows PowerShell install & run script. |
+| `validate.py` | HTML structure, duplicate-ID, and JavaScript syntax checks. |
 
 ## Quick Start
 
-### Recommended: Single File
-
-Open `navcore.html` directly in a modern web browser. This unified file contains all features and requires no additional dependencies.
+Open `navcore.html` in a modern browser, or serve the folder over localhost:
 
 ```bash
-# Option 1: Open directly
-open navcore.html
-
-# Option 2: Serve via local HTTP server
 python3 -m http.server 8080
-# Then visit http://localhost:8080/navcore.html
+# Visit http://localhost:8080/navcore.html
 ```
 
-### Install Scripts
+For GPS access on other devices or non-localhost deployments, serve the app over HTTPS.
 
-Platform-specific install scripts are provided for easy setup:
+## Validation
 
-| Platform | Script | Usage |
-|----------|--------|-------|
-| Linux / macOS | `install.sh` | `chmod +x install.sh && ./install.sh` |
-| Windows (CMD) | `install.bat` | Double-click or run from Command Prompt |
-| Windows (PowerShell) | `install.ps1` | Right-click → Run with PowerShell |
-
-The scripts will:
-1. Check that `navcore.html` is present
-2. Verify Python or Node.js is installed
-3. Run basic validation on the file
-4. Start a local HTTP server and open the app in your browser
-
-### Validation
-
-To validate the HTML/JS files for common issues:
+Python 3 is sufficient for the repository checks. Node.js is optional but enables JavaScript syntax validation.
 
 ```bash
 python3 validate.py
 ```
 
+The same validation runs automatically on pushes and pull requests through GitHub Actions.
+
 ## Usage
 
-1. **Allow location access** when prompted for GPS tracking.
-2. **Current location** — The header shows your live coordinates, place name, and weather conditions as you move.
-3. **Search** for a destination in the search bar, or tap the map to drop a pin.
-4. **Route** — Tap "Route" to enter destination mode, then "Get Directions" to calculate a route via free OSRM routing.
-5. **Navigate** — Tap "Go" to start turn-by-turn navigation simulation.
-6. **GPS Navigation** — During navigation, tap **🛰️ GPS Nav** to switch to real GPS-based navigation mode.
-7. **AI Assistant** — Tap "Ask AI" for context-aware navigation help.
-8. **Map layers** — Tap the layer button (⊞) to switch between Dark / Standard / Satellite / Terrain.
+1. Allow location access when prompted.
+2. Search for a destination or tap the map to place a pin.
+3. Select **Route** and calculate directions.
+4. Start navigation to use route simulation, or switch to GPS navigation for live position-based progress.
+5. Use the map controls to change map layers.
 
-## APIs & Data Sources
+## Network and Offline Limitations
 
-- **Map tiles** — CARTO, OpenStreetMap, Esri, OpenTopoMap
-- **Routing** — OSRM (Open Source Routing Machine) — free, no key needed
-- **Search** — Nominatim (OpenStreetMap) — free, no key needed
-- **Weather** — Open-Meteo API — free, no key needed
-- **Optional upgrades**:
-  - OpenRouteService API key for enhanced routing
-  - Anthropic API key for full Claude AI
+NavCore is **not a fully offline navigation application or an installable PWA yet**. Previously viewed map tiles may be available from the browser cache, but tile availability is not guaranteed. GPS tracking can continue while offline if the browser and device provide location updates; destination search, routing, reverse geocoding, and weather require network access. Plan and inspect the route while online.
+
+## Data Sources and Third-Party Services
+
+- Map tiles: CARTO, OpenStreetMap, Esri, and OpenTopoMap.
+- Routing: OSRM; optional OpenRouteService routing.
+- Search and reverse geocoding: Nominatim.
+- Weather: Open-Meteo.
+- Location fallback: ipapi.co when browser geolocation is unavailable.
+
+These public services have their own availability, usage policies, and rate limits. Avoid high-volume automated requests.
 
 ## Browser Support
 
-- Chrome, Edge, Firefox, Safari (desktop + mobile)
-- Requires HTTPS for geolocation API (except localhost)
-- Offline mode requires prior tile cache
+Modern Chrome, Edge, Firefox, and Safari. Geolocation requires HTTPS except on localhost and may be restricted by browser permissions or device settings.
 
 ## License
 
-Open source — free to use and modify.
+Apache License 2.0. See [LICENSE](LICENSE).

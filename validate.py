@@ -1,116 +1,134 @@
 #!/usr/bin/env python3
-"""Validate NavCore HTML files for common issues."""
+"""Validate NavCore's HTML structure and inline JavaScript."""
 
+import ast
 import os
-import re
-import sys
+import shutil
+import subprocess
+import tempfile
+from html.parser import HTMLParser
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-FILES = ['navcore.html']
+HTML_FILE = os.path.join(BASE, "navcore.html")
+PYTHON_FILE = os.path.join(BASE, "validate.py")
 
-errors = []
-warnings = []
 
-for fname in FILES:
-    path = os.path.join(BASE, fname)
-    if not os.path.exists(path):
-        errors.append(f"MISSING: {fname}")
-        continue
+class NavCoreHTMLParser(HTMLParser):
+    """Collect document structure, IDs, images, and inline scripts."""
 
-    with open(path, 'r', encoding='utf-8') as f:
-        content = f.read()
-        lines = content.split('\n')
+    VOID_TAGS = {
+        "area", "base", "br", "col", "embed", "hr", "img", "input",
+        "link", "meta", "param", "source", "track", "wbr",
+    }
 
-    # Check basic structure
-    if '<!DOCTYPE html>' not in content:
-        errors.append(f"{fname}: Missing DOCTYPE")
-    if '<html' not in content:
-        errors.append(f"{fname}: Missing <html> tag")
-    if '</html>' not in content:
-        errors.append(f"{fname}: Missing </html> tag")
-    if '<head>' not in content:
-        errors.append(f"{fname}: Missing <head> tag")
-    if '</head>' not in content:
-        errors.append(f"{fname}: Missing </head> tag")
-    if '<body>' not in content:
-        errors.append(f"{fname}: Missing <body> tag")
-    if '</body>' not in content:
-        errors.append(f"{fname}: Missing </body> tag")
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.ids = set()
+        self.duplicates = set()
+        self.images_without_alt = 0
+        self.tags = set()
+        self.inline_scripts = []
+        self._script_chunks = None
 
-    # Check for unclosed tags (basic)
-    open_tags = re.findall(r'<(?!\!)([a-zA-Z0-9]+)[^>]*>', content)
-    close_tags = re.findall(r'</([a-zA-Z0-9]+)>', content)
-    # Self-closing tags that are okay
-    self_closing = {'meta', 'link', 'br', 'hr', 'img', 'input', 'area', 'base', 'col', 'embed', 'param', 'source', 'track', 'wbr'}
-    
-    for tag in ['div', 'script', 'style', 'span', 'button', 'input', 'a', 'p']:
-        open_count = sum(1 for t in open_tags if t.lower() == tag)
-        close_count = sum(1 for t in close_tags if t.lower() == tag)
-        if tag not in self_closing and open_count != close_count:
-            warnings.append(f"{fname}: Possible unclosed <{tag}> tags (open={open_count}, close={close_count})")
+    def handle_starttag(self, tag, attrs):
+        self.tags.add(tag)
+        attrs = dict(attrs)
+        element_id = attrs.get("id")
+        if element_id:
+            if element_id in self.ids:
+                self.duplicates.add(element_id)
+            self.ids.add(element_id)
+        if tag == "img" and "alt" not in attrs:
+            self.images_without_alt += 1
+        if tag == "script":
+            script_type = attrs.get("type", "").lower()
+            is_javascript = not script_type or script_type in {
+                "text/javascript", "application/javascript", "module"
+            }
+            self._script_chunks = [] if is_javascript and "src" not in attrs else None
 
-    # Check for bare URLs in fetch (might indicate CORS issues)
-    fetch_urls = re.findall(r"fetch\(['\"]([^'\"]+)['\"]\)", content)
-    for url in fetch_urls:
-        if url.startswith('http') and 'nominatim' not in url and 'osrm' not in url and 'anthropic' not in url and 'openrouteservice' not in url and 'ipapi' not in url:
-            warnings.append(f"{fname}: External fetch to {url} — verify CORS/availability")
+    def handle_data(self, data):
+        if self._script_chunks is not None:
+            self._script_chunks.append(data)
 
-    # Check for console.log (should be removed in production)
-    console_logs = re.findall(r'console\.log\(', content)
-    if console_logs:
-        warnings.append(f"{fname}: {len(console_logs)} console.log statements found")
+    def handle_endtag(self, tag):
+        if tag == "script" and self._script_chunks is not None:
+            self.inline_scripts.append("".join(self._script_chunks))
+            self._script_chunks = None
 
-    # Check for empty function bodies
-    empty_funcs = re.findall(r'function\s+\w+\([^)]*\)\s*\{\s*\}', content)
-    if empty_funcs:
-        warnings.append(f"{fname}: Empty functions found: {empty_funcs}")
 
-    # Check for undefined variables in JS (basic)
-    if 'var ' in content and 'use strict' in content:
-        # In strict mode, implicit globals are errors
-        implicit_globals = re.findall(r'(?<!var\s)(?<!let\s)(?<!const\s)(\w+)\s*=', content)
-        if implicit_globals:
-            warnings.append(f"{fname}: Potential implicit globals in strict mode")
+def main():
+    errors = []
+    warnings = []
 
-    # Check for duplicate IDs
-    ids = re.findall(r'id="([^"]+)"', content)
-    seen = set()
-    for id_val in ids:
-        if id_val in seen:
-            errors.append(f"{fname}: Duplicate ID '{id_val}'")
-        seen.add(id_val)
+    if not os.path.isfile(HTML_FILE):
+        print("ERROR: navcore.html is missing")
+        return 1
 
-    # Check for missing alt attributes on images
-    imgs = re.findall(r'<img[^>]*>', content)
-    for img in imgs:
-        if 'alt=' not in img:
-            warnings.append(f"{fname}: Image missing alt attribute")
+    with open(HTML_FILE, encoding="utf-8") as source:
+        html = source.read()
 
-    # Check for inline onclick handlers (security concern)
-    onclicks = re.findall(r'onclick="[^"]*"', content)
-    if onclicks:
-        warnings.append(f"{fname}: {len(onclicks)} inline onclick handlers found")
+    parser = NavCoreHTMLParser()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception as exc:  # HTMLParser should be tolerant, but report failures.
+        errors.append(f"HTML parsing failed: {exc}")
 
-    print(f"✓ Checked {fname} ({len(content)} bytes, {len(lines)} lines)")
+    if not html.lstrip().lower().startswith("<!doctype html>"):
+        errors.append("Missing HTML5 doctype")
 
-print("\n" + "="*60)
-if errors:
-    print(f"ERRORS ({len(errors)}):")
-    for e in errors:
-        print(f"  ✗ {e}")
-else:
-    print("✓ No critical errors found")
+    for required in ("html", "head", "body"):
+        if required not in parser.tags:
+            errors.append(f"Missing <{required}> element")
 
-if warnings:
-    print(f"\nWARNINGS ({len(warnings)}):")
-    for w in warnings:
-        print(f"  ⚠ {w}")
-else:
-    print("✓ No warnings")
+    if parser.duplicates:
+        errors.append("Duplicate element IDs: " + ", ".join(sorted(parser.duplicates)))
 
-print("="*60)
-if errors:
-    sys.exit(1)
-else:
-    print("\n✓ All files passed validation")
-    sys.exit(0)
+    if parser.images_without_alt:
+        warnings.append(
+            f"{parser.images_without_alt} image element(s) are missing alt attributes"
+        )
+
+    try:
+        with open(PYTHON_FILE, encoding="utf-8") as source:
+            ast.parse(source.read(), filename=PYTHON_FILE)
+    except (OSError, SyntaxError) as exc:
+        errors.append(f"Python syntax check failed: {exc}")
+
+    node = shutil.which("node")
+    if node:
+        with tempfile.TemporaryDirectory(prefix="navcore-check-") as temp_dir:
+            for index, script in enumerate(parser.inline_scripts, start=1):
+                script_path = os.path.join(temp_dir, f"inline-{index}.js")
+                with open(script_path, "w", encoding="utf-8") as output:
+                    output.write(script)
+                result = subprocess.run(
+                    [node, "--check", script_path],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if result.returncode:
+                    detail = (result.stderr or result.stdout).strip()
+                    errors.append(f"Inline JavaScript block {index} failed: {detail}")
+    else:
+        warnings.append("Node.js not found; inline JavaScript syntax check was skipped")
+
+    print(f"Checked navcore.html ({len(html)} characters)")
+    print(f"Found {len(parser.ids)} unique element IDs and {len(parser.inline_scripts)} inline JavaScript block(s)")
+
+    if warnings:
+        for warning in warnings:
+            print(f"WARNING: {warning}")
+    if errors:
+        for error in errors:
+            print(f"ERROR: {error}")
+        return 1
+
+    print("All available validation checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
