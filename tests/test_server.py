@@ -69,10 +69,19 @@ class ServerTests(unittest.TestCase):
         response = self.client.get("/.env")
         self.assertEqual(response.status_code, 404)
 
-    def test_static_app_is_served(self):
+    def test_static_app_is_served_and_root_redirects(self):
         response = self.client.get("/navcore.html")
         self.assertEqual(response.status_code, 200)
         self.assertIn("NavCore", response.text)
+        home = self.client.get("/", follow_redirects=False)
+        self.assertEqual(home.status_code, 307)
+        self.assertEqual(home.headers["location"], "/navcore.html")
+
+    def test_repository_source_and_deployment_files_are_not_served(self):
+        for path in ("/server.py", "/README.md", "/Dockerfile", "/compose.yaml",
+                     "/requirements.txt", "/tests/test_server.py"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
 
     def test_rate_limit_bucket_does_not_store_raw_ip(self):
         self.assertNotEqual(_client_bucket_key("127.0.0.1"), "127.0.0.1")
