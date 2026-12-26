@@ -84,6 +84,25 @@ The rate limiter is not user authentication. For public consumer access, add an 
 
 Caddy adds HSTS and baseline security headers, caps assistant request bodies at the edge, and proxies to the private app service. It overwrites X-Forwarded-For with the actual TCP peer address; the app trusts a single forwarded IP only when NAVCORE_TRUST_PROXY is enabled and its direct peer is private. This is enabled only in the Compose app service, which is not published to the host. Do not enable proxy trust for a directly reachable app or an edge proxy that does not sanitize this header. The application enforces its own body limit and connection timeout. The Compose stack applies memory, CPU, and process-count limits; tune them to your host and workload. Keep Docker and the host OS patched, back up persistent volumes, and monitor container health and provider usage.
 
+## Persistent volume backup and restore
+
+The Compose stack stores TLS certificates/configuration and optional Redis state in named volumes. Back these up regularly and keep copies encrypted and off-host. The repository includes a helper that archives the configured volumes and writes a SHA-256 manifest:
+
+```bash
+python3 scripts/volume_backup.py backup --destination ./backups
+```
+
+The backup helper flushes Redis with `SAVE` when its service is running, pauses running containers that use the target volumes while the archives are copied, then resumes them. It creates a private timestamped directory under `./backups`. Backups contain sensitive Caddy certificate material and Redis state: restrict access, encrypt them before off-host transfer, and never commit them to Git.
+
+To restore, first select and verify the intended backup directory. Restore is destructive: it stops the Compose stack and replaces the contents of the named volumes listed in the manifest. It requires an explicit confirmation flag:
+
+```bash
+python3 scripts/volume_backup.py restore ./backups/navcore-YYYYMMDDTHHMMSSZ --confirm-restore YES
+docker compose up -d
+```
+
+The restore helper verifies each archive checksum and rejects unsafe archive paths and symlinks before stopping services. Test restores periodically on an isolated host/project before relying on these backups for disaster recovery. This helper does not encrypt archives, upload them to remote storage, or schedule backups; configure those controls in your host backup system.
+
 ## Operations, observability, and recovery
 
 The application emits one-line JSON request events to stdout for GET, HEAD, and POST requests. Events include a generated request ID, method, URL path (without query parameters), response status, UTC timestamp, and duration. They deliberately omit client IP addresses, request bodies, authorization headers, and query strings. Responses include the matching `X-Request-ID` header so an operator can correlate a browser report with container logs. Compose uses Docker's rotating `local` log driver with a 10 MB size and five-file retention per service; forward logs to a protected centralized log service for longer retention and alerting.

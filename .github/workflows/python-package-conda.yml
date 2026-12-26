@@ -57,7 +57,7 @@ jobs:
           node --check sw.js
 
       - name: Check Python entry points compile
-        run: python -m py_compile server.py generate_secret.py validate.py scripts/preflight.py
+        run: python -m py_compile server.py generate_secret.py validate.py scripts/preflight.py scripts/volume_backup.py
       - name: Build container image
         run: docker build --tag navcore-gps:ci .
 
