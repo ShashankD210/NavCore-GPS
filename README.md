@@ -104,7 +104,60 @@ python3 scripts/volume_backup.py restore ./backups/navcore-YYYYMMDDTHHMMSSZ --co
 docker compose up -d
 ```
 
-The restore helper verifies each archive checksum and rejects unsafe archive paths and symlinks before stopping services. Test restores periodically on an isolated host/project before relying on these backups for disaster recovery. This helper does not encrypt archives, upload them to remote storage, or schedule backups; configure those controls in your host backup system.
+The restore helper verifies each archive checksum and rejects unsafe archive paths and symlinks before stopping services. Test restores periodically on an isolated host/project before relying on these backups for disaster recovery.
+
+### Encrypted backups with age
+
+Install the `age` command on the Docker deployment host. Generate a dedicated identity and protect it separately from the backup destination:
+
+```bash
+sudo install -d -m 0700 /etc/navcore
+sudo age-keygen -o /etc/navcore/age-identity.txt
+sudo chmod 600 /etc/navcore/age-identity.txt
+sudo age-keygen -y /etc/navcore/age-identity.txt
+```
+
+The last command prints the public recipient. Put that value in the host-only `AGE_RECIPIENT` environment variable; set `AGE_IDENTITY_FILE=/etc/navcore/age-identity.txt` for restores. Never commit or upload the private identity alongside the encrypted backups. Store a protected recovery copy separately.
+
+Create an encrypted backup (the default retention is 30 days):
+
+```bash
+AGE_RECIPIENT=age1... python3 scripts/encrypted_volume_backup.py backup --destination /var/backups/navcore --retention-days 30
+```
+
+Restore decrypts into a temporary private directory, checks both ciphertext and plaintext SHA-256 digests, and then calls the existing safe restore validator:
+
+```bash
+AGE_IDENTITY_FILE=/etc/navcore/age-identity.txt python3 scripts/encrypted_volume_backup.py restore /var/backups/navcore/navcore-encrypted-YYYYMMDDTHHMMSSZ
+```
+
+After a successful restore, review the host's `.env` and start the stack with `docker compose up -d`. Keep the identity file available only to authorized restore operators. The encrypted wrapper uses the existing Docker volume backup helper and does not store plaintext archives in the final backup directory.
+
+### Host scheduling and failure alerts
+
+The repository includes systemd unit templates in `deploy/systemd/`. Install the repository at `/opt/navcore` (or adjust the paths in the units), install `age`, and create `/etc/navcore/backup.env` readable only by root:
+
+```ini
+AGE_RECIPIENT=age1...
+AGE_IDENTITY_FILE=/etc/navcore/age-identity.txt
+```
+
+Then install the service, timer, and alert unit:
+
+```bash
+sudo install -d -m 0700 /etc/navcore /var/backups/navcore
+sudo install -m 0644 deploy/systemd/navcore-backup.service /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/navcore-backup.timer /etc/systemd/system/
+sudo install -m 0644 'deploy/systemd/navcore-backup-alert@.service' /etc/systemd/system/
+sudo chmod 600 /etc/navcore/backup.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now navcore-backup.timer
+sudo systemctl list-timers navcore-backup.timer
+```
+
+The service runs daily at 02:30 host-local time with up to 15 minutes of randomized delay. It runs as root so it can access the Docker daemon and named volumes; restrict host access accordingly. Install an executable at `/usr/local/sbin/navcore-backup-alert` to deliver failure notifications to the monitoring channel you choose. The alert unit passes the failed unit name as its argument. A sample contract is documented in `deploy/systemd/README.md`.
+
+This is a host-side deployment template, not an active schedule: it must be installed on the real Docker host and tested there. The repository does not have access to that host. Off-site object storage (S3 or another provider) is intentionally not configured until a destination is selected. For disaster recovery, keep an encrypted copy off-host and separately protect the age identity; run an isolated-host restore drill before treating the backup as production-ready.
 
 ## Operations, observability, and recovery
 
