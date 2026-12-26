@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   validate:
+    name: Validation
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -55,12 +56,10 @@ jobs:
         run: |
           node --check navcore-core.js
           node --check sw.js
-
       - name: Check Python entry points compile
-        run: python -m py_compile server.py generate_secret.py validate.py scripts/preflight.py scripts/volume_backup.py
+        run: python -m py_compile server.py generate_secret.py validate.py scripts/preflight.py scripts/volume_backup.py scripts/encrypted_volume_backup.py
       - name: Build container image
         run: docker build --tag navcore-gps:ci .
-
       - name: Validate Docker Compose configuration
         run: |
           cp .env.example .env

@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   dependency-audit:
-    name: Audit Python dependencies
+    name: Dependency Audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
