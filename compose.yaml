@@ -7,6 +7,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8080
+      NAVCORE_TRUST_PROXY: "true"
       REDIS_URL: ${REDIS_URL:-}
     expose:
       - "8080"
