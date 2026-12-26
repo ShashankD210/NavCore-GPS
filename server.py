@@ -6,6 +6,7 @@ proper TLS reverse proxy. Use a production WSGI/ASGI server for public traffic.
 """
 import hashlib
 import hmac
+import ipaddress
 import json
 import mimetypes
 import os
@@ -26,6 +27,7 @@ RATE_WINDOW = 60
 RATE_LIMIT = 10
 MAX_TRACKED_CLIENTS = 10_000
 RATE_LIMIT_SECRET = os.environ.get("NAVCORE_RATE_LIMIT_SECRET") or secrets.token_hex(32)
+TRUST_PROXY = os.environ.get("NAVCORE_TRUST_PROXY", "").lower() in ("1", "true", "yes")
 _requests = defaultdict(deque)
 _rate_limit_lock = threading.Lock()
 
@@ -37,6 +39,28 @@ def _client_bucket_key(address):
         str(address).encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
+
+
+def _effective_client_address(peer_address, forwarded_for, trust_proxy=False):
+    """Trust one forwarded IP only when explicitly enabled and peer is private.
+
+    The application must only be reachable from the trusted reverse-proxy
+    network when NAVCORE_TRUST_PROXY is enabled. Multiple/invalid values fall
+    back to the socket peer instead of trusting a caller-controlled chain.
+    """
+    try:
+        peer = ipaddress.ip_address(str(peer_address))
+    except ValueError:
+        return str(peer_address)
+    if not trust_proxy or not peer.is_private or not forwarded_for:
+        return str(peer)
+    candidate = forwarded_for.strip()
+    if "," in candidate:
+        return str(peer)
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return str(peer)
 
 
 def _prune_rate_limits(now):
@@ -107,8 +131,13 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
             self._json(413, {"error": "Request must be between 1 byte and 8 KB"})
             return
 
+        client_address = _effective_client_address(
+            self.client_address[0],
+            self.headers.get("X-Forwarded-For"),
+            TRUST_PROXY,
+        )
         now = time.monotonic()
-        bucket_key = _client_bucket_key(self.client_address[0])
+        bucket_key = _client_bucket_key(client_address)
         with _rate_limit_lock:
             _prune_rate_limits(now)
             if bucket_key not in _requests and len(_requests) >= MAX_TRACKED_CLIENTS:
