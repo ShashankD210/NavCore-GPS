@@ -18,6 +18,7 @@ import anyio
 import uvicorn
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
@@ -283,8 +284,8 @@ app = Starlette(
     debug=False,
     routes=routes,
     middleware=[
-        Middleware(reject_private_paths),
-        Middleware(request_observability),
+        Middleware(BaseHTTPMiddleware, dispatch=reject_private_paths),
+        Middleware(BaseHTTPMiddleware, dispatch=request_observability),
     ],
 )
 
