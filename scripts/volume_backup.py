@@ -150,7 +150,9 @@ def restore(source, confirmation):
             "--mount", f"type=volume,src={volume},dst=/target",
             "--mount", f"type=bind,src={source},dst=/backup,readonly",
             BACKUP_IMAGE, "sh", "-c",
-            "find /target -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && "
+            "for item in /target/* /target/.[!.]* /target/..?*; do "
+            "[ -e \"$item\" ] || [ -L \"$item\" ] || continue; "
+            "rm -rf \"$item\"; done; "
             "tar -xzf \"/backup/$1\" -C /target",
             "restore", entry["archive"],
         ])
