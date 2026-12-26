@@ -10,7 +10,7 @@ A lightweight GPS navigation web application using OpenStreetMap data, browser g
 - **Offline app shell** — Service Worker caches the app shell and supported static assets.
 - **Opt-in map tile cache** — Caches viewed tiles from a same-origin self-hosted `/tiles/{z}/{x}/{y}.png` endpoint, capped at 300 entries. No bulk prefetching.
 - **Secure AI backend** — Optional same-origin `/api/assistant` endpoint; provider credentials stay on the server.
-- **Automated checks** — Python unit tests, Node.js GPS/routing tests, and HTML/JavaScript syntax validation.
+- **Automated checks** — Python unit tests, Node.js GPS/routing tests, HTML/JavaScript syntax validation, Docker build checks, and CodeQL analysis.
 
 ## Quick Start
 
@@ -56,6 +56,22 @@ docker run --rm -p 8080:8080 --env-file .env navcore-gps
 ```
 
 The image runs as a non-root user and exposes port 8080. Provide `.env` locally; it is ignored by Git. For public use, terminate TLS at a reverse proxy, use shared rate limiting/authentication, set resource limits, and prefer a production-grade application server. The included standard-library server is intended for development and private testing, not high-volume public hosting.
+
+## Production deployment with automatic HTTPS
+
+For a public deployment, use the included Docker Compose stack with Caddy as the only published service. Caddy obtains and renews HTTPS certificates automatically; the application container stays on a private Docker network and is not published directly to the internet.
+
+1. Point a DNS A/AAAA record for your domain at the deployment host.
+2. Copy `.env.example` to `.env`, set `NAVCORE_DOMAIN` to your real domain, and generate `NAVCORE_RATE_LIMIT_SECRET` with `python3 generate_secret.py`.
+3. Add a real provider-issued `OPENAI_API_KEY` only if the AI assistant is needed. Keep `.env` private and out of source control.
+4. Run `docker compose up --build -d`.
+5. Confirm `https://YOUR_DOMAIN/healthz` responds with `status: ok`.
+
+Ports 80 and 443 must be reachable for certificate issuance and HTTPS. Persist the Caddy data/config volumes so certificates survive container replacement. Do not use the example domain. If running behind another load balancer, configure that edge to terminate TLS and preserve the real client IP securely.
+
+Caddy adds HSTS and baseline security headers, caps assistant request bodies at the edge, and forwards to the private app service. The application also enforces its own body limit and connection timeout. The in-process rate limiter is intentionally a basic safety net, not a distributed abuse-control system; add a managed WAF/API gateway or Redis-backed shared rate limiter before multi-instance or high-traffic deployment. Enable authentication before exposing the assistant to untrusted users if the app is not intended to be public.
+
+The Docker Compose configuration runs the app read-only, as a non-root user, with dropped Linux capabilities and no-new-privileges. Keep Docker and the host OS patched, back up Caddy volumes, and monitor container health and provider usage.
 
 ## Optional AI Configuration
 
