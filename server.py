@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 import time
+import threading
 import uuid
 from collections import defaultdict, deque
 from pathlib import Path
@@ -35,6 +36,8 @@ REDIS_URL = os.environ.get("REDIS_URL", "").strip()
 TRUST_PROXY = os.environ.get("NAVCORE_TRUST_PROXY", "").lower() in ("1", "true", "yes")
 _requests = defaultdict(deque)
 _redis_client = None
+_redis_client_lock = threading.Lock()
+_rate_limit_lock = threading.Lock()
 
 _REDIS_INCREMENT_SCRIPT = """
 local count = redis.call('INCR', KEYS[1])
@@ -73,14 +76,16 @@ def _get_redis_client():
     if not REDIS_URL:
         return None
     if _redis_client is None:
-        try:
-            import redis
-        except ImportError as exc:
-            raise RuntimeError("REDIS_URL is set but the redis package is unavailable") from exc
-        _redis_client = redis.Redis.from_url(
-            REDIS_URL, socket_connect_timeout=2, socket_timeout=2,
-            health_check_interval=30, decode_responses=True,
-        )
+        with _redis_client_lock:
+            if _redis_client is None:
+                try:
+                    import redis
+                except ImportError as exc:
+                    raise RuntimeError("REDIS_URL is set but the redis package is unavailable") from exc
+                _redis_client = redis.Redis.from_url(
+                    REDIS_URL, socket_connect_timeout=2, socket_timeout=2,
+                    health_check_interval=30, decode_responses=True,
+                )
     return _redis_client
 
 
@@ -114,7 +119,6 @@ def _check_rate_limit(client_address):
             raise RuntimeError("Shared rate limiter is unavailable") from exc
     now = time.monotonic()
     # ASGI handlers run concurrently; protect the process-local fallback.
-    import threading
     with _rate_limit_lock:
         _prune_rate_limits(now)
         if bucket_key not in _requests and len(_requests) >= MAX_TRACKED_CLIENTS:
@@ -125,9 +129,6 @@ def _check_rate_limit(client_address):
         bucket.append(now)
         return True
 
-
-import threading
-_rate_limit_lock = threading.Lock()
 
 
 async def healthz(request):
@@ -141,7 +142,8 @@ async def healthz(request):
 async def readyz(request):
     if REDIS_URL:
         try:
-            await anyio.to_thread.run_sync(_get_redis_client().ping)
+            client = await anyio.to_thread.run_sync(_get_redis_client)
+            await anyio.to_thread.run_sync(client.ping)
         except Exception:
             return JSONResponse(
                 {"status": "not_ready", "reason": "shared_rate_limiter_unavailable"},
@@ -274,11 +276,28 @@ async def reject_private_paths(request, call_next):
     return await call_next(request)
 
 
+class WebAssetsOnly(StaticFiles):
+    """Serve browser assets only; never expose source, deployment files, or docs."""
+    ALLOWED_SUFFIXES = {".html", ".js", ".css", ".png", ".jpg", ".jpeg", ".svg",
+                        ".ico", ".webp", ".woff", ".woff2"}
+
+    async def get_response(self, path, scope):
+        if Path(path).suffix.lower() not in self.ALLOWED_SUFFIXES:
+            return JSONResponse({"detail": "Not found"}, status_code=404)
+        return await super().get_response(path, scope)
+
+
+async def home(request):
+    from starlette.responses import RedirectResponse
+    return RedirectResponse("/navcore.html", status_code=307)
+
+
 routes = [
+    Route("/", home, methods=["GET", "HEAD"]),
     Route("/healthz", healthz, methods=["GET", "HEAD"]),
     Route("/readyz", readyz, methods=["GET", "HEAD"]),
     Route("/api/assistant", assistant, methods=["POST"]),
-    Mount("/", app=StaticFiles(directory=str(ROOT), html=True), name="static"),
+    Mount("/", app=WebAssetsOnly(directory=str(ROOT), html=True), name="static"),
 ]
 app = Starlette(
     debug=False,
