@@ -17,7 +17,7 @@ class FakeRedis:
     def __init__(self):
         self.counts = {}
 
-    def eval(self, script, key_count, key, window):
+    def eval(self, script, key_count, key, *args):
         self.counts[key] = self.counts.get(key, 0) + 1
         return self.counts[key]
 
