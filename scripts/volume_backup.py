@@ -47,6 +47,8 @@ def validate_archive(path):
             name = PurePosixPath(member.name)
             if name.is_absolute() or ".." in name.parts:
                 raise ValueError(f"Unsafe path in backup archive: {member.name}")
+            if member.isdev() or member.isfifo():
+                raise ValueError(f"Unsupported special file in backup archive: {member.name}")
             if member.issym() or member.islnk():
                 target = PurePosixPath(member.linkname)
                 if target.is_absolute() or ".." in target.parts:
@@ -74,7 +76,7 @@ def backup(destination):
     # Flush Redis' AOF/RDB state before pausing containers for a consistent volume copy.
     redis_id = run(["docker", "compose", "ps", "-q", "redis"], capture=True)
     if redis_id:
-        run(["docker", "compose", "exec", "-T", "redis", "redis-cli", "SAVE"])
+        run(["docker", "compose", "exec", "-T", "redis", "sh", "-c", 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SAVE'])
 
     containers = set()
     for volume in existing:
@@ -133,7 +135,7 @@ def restore(source, confirmation):
         validate_archive(archive)
 
     # Stop all Compose services first; named volumes remain intact.
-    run(["docker", "compose", "down"])
+    run(["docker", "compose", "--profile", "redis", "down"])
     for entry in manifest["volumes"]:
         volume = entry["volume"]
         attached = run(["docker", "ps", "-q", "--filter", f"volume={volume}"], capture=True)
@@ -149,7 +151,7 @@ def restore(source, confirmation):
             "--mount", f"type=bind,src={source},dst=/backup,readonly",
             BACKUP_IMAGE, "sh", "-c",
             "find /target -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && "
-            "tar -xzf \"/backup/$1\" -C /target --no-same-owner",
+            "tar -xzf \"/backup/$1\" -C /target",
             "restore", entry["archive"],
         ])
         print(f"Restored volume: {volume}")
