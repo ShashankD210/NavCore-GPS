@@ -168,7 +168,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
   <div class="modal">
     <div class="modal-ico">⚙️</div>
     <div class="modal-t">NavCore Settings</div>
-    <div class="modal-sub">Control location sharing, offline tile caching, and optional routing. Only enable tile caching for providers whose terms permit it.</div>
+    <div class="modal-sub">Control location sharing, offline tile caching, and optional routing. Offline caching is available for a self-hosted tile endpoint.</div>
     <div class="modal-sec">
       <div class="modal-lbl">🗺 OpenRouteService Key <span style="font-weight:400;color:var(--t3)">(optional)</span></div>
       <input class="modal-inp" id="orsKeyIn" type="password" placeholder="Leave blank — OSRM routing is free">
@@ -181,9 +181,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
     </div>
     <div class="modal-sec">
       <label class="modal-lbl" for="tileCacheToggle">🗺 Offline tile cache</label>
-      <div><input id="tileCacheToggle" type="checkbox" onchange="setTileCaching(this.checked)"> Enable bounded cache (up to 300 viewed tiles)</div>
+      <div><input id="tileCacheToggle" type="checkbox" onchange="setTileCaching(this.checked)"> Enable bounded cache (up to 300 self-hosted tiles)</div>
       <button class="abtn secondary" type="button" onclick="clearTileCache()">Clear cached map tiles</button>
-      <div class="modal-hint">Caches tiles only as viewed; no bulk downloads. Check provider offline-use policies first. Coverage is best-effort, not guaranteed.</div>
+      <div class="modal-hint">Caches only same-origin /tiles/z/x/y files as viewed. Configure a self-hosted or licensed tile source; public tile servers are not cached by default.</div>
     </div>
     <div class="modal-btns">
       <button class="abtn secondary" onclick="closeSettings()">Cancel</button>
@@ -241,10 +241,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
   <button class="mb" id="layBtn" onclick="toggleLayers()" title="Map layers" aria-label="Map layers">⊞</button>
 </div>
 <div class="layer-menu" id="layerMenu" role="menu">
-  <div class="li on" onclick="setLayer('dark')"     role="menuitem"><span class="ld" style="background:#252a3a"></span>Dark</div>
-  <div class="li"    onclick="setLayer('standard')" role="menuitem"><span class="ld" style="background:#4a78c8"></span>Standard</div>
-  <div class="li"    onclick="setLayer('satellite')"role="menuitem"><span class="ld" style="background:#3a6430"></span>Satellite</div>
-  <div class="li"    onclick="setLayer('topo')"     role="menuitem"><span class="ld" style="background:#8b6914"></span>Terrain</div>
+  <button class="li" type="button" aria-pressed="false" onclick="setLayer('dark')" role="menuitem"><span class="ld" style="background:#252a3a"></span>Dark</button>
+  <button class="li on" type="button" aria-pressed="true" onclick="setLayer('standard')" role="menuitem"><span class="ld" style="background:#4a78c8"></span>Standard</button>
+  <button class="li" type="button" aria-pressed="false" onclick="setLayer('satellite')" role="menuitem"><span class="ld" style="background:#3a6430"></span>Satellite</button>
+  <button class="li" type="button" aria-pressed="false" onclick="setLayer('topo')" role="menuitem"><span class="ld" style="background:#8b6914"></span>Terrain</button>
 </div>
 
 <div class="sheet" id="sheet">
@@ -343,7 +343,7 @@ var AR = { 0:'↑', 1:'→', 2:'←', 3:'↩', 4:'↩', 11:'🏁' };
 
 window.addEventListener('load', function () {
   map = L.map('map', { center: [20.5, 78.9], zoom: 5, zoomControl: false });
-  setLayer('dark');
+  setLayer('standard');
   silentLayer = false;
 
   map.on('dragstart', function () { mapDragging = true; });
@@ -384,7 +384,9 @@ function setLayer(name) {
   var t = TILES[name];
   tileL = L.tileLayer(t.u, { attribution: t.a, maxZoom: 19 }).addTo(map);
   document.querySelectorAll('.li').forEach(function (el, i) {
-    el.classList.toggle('on', ['dark','standard','satellite','topo'][i] === name);
+    var active = ['dark','standard','satellite','topo'][i] === name;
+    el.classList.toggle('on', active);
+    el.setAttribute('aria-pressed', String(active));
   });
   closeLayers();
   if (!silentLayer) toast('Map · ' + name.charAt(0).toUpperCase() + name.slice(1));
@@ -552,7 +554,7 @@ function setTileCaching(enabled) {
   tileCachingEnabled = !!enabled;
   localStorage.setItem("nc_tile_cache",tileCachingEnabled ? "1" : "0");
   if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:"SET_TILE_CACHE",enabled:tileCachingEnabled});
-  toast(tileCachingEnabled ? "Tile caching enabled for viewed areas" : "Tile caching disabled");
+  toast(tileCachingEnabled ? "Caching enabled for configured self-hosted /tiles" : "Tile caching disabled");
 }
 function clearTileCache() {
   if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:"CLEAR_TILE_CACHE"});
@@ -1041,8 +1043,8 @@ function smartReply(q, ctx) {
     return 'Tap Route → type destination → Get Directions. OSRM gives real roads with turn-by-turn steps, completely free!';
   if (/offline|no internet|no network|no signal/.test(q))
     return ctx.offline
-      ? '⚡ You\'re offline now. Cached map tiles work, GPS tracks, but routing & search need internet.'
-      : 'Offline mode: map tiles cache after first load. Browse your route area while online to ensure offline coverage.';
+      ? 'You are offline. GPS may continue if your device provides fixes. Cached map tiles are available only for areas previously viewed from a configured self-hosted /tiles source; routing and search need internet.'
+      : 'Enable tile caching in Settings and configure a permitted self-hosted /tiles source. Tiles cache only as viewed; routing and search still need internet.';
   if (/osrm|routing engine|how.*route/.test(q))
     return 'NavCore uses OSRM — Open Source Routing Machine. 100% free, no signup, real OpenStreetMap road data.';
   if (/toll|highway|motorway/.test(q))
