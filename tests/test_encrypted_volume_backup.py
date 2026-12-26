@@ -35,7 +35,8 @@ class EncryptedBackupTests(unittest.TestCase):
             root = Path(directory)
             identity = root / "identity.txt"
             identity.write_text("not-a-real-key")
-            archive = root / "volume.tar.gz.age"
+            # Match the manifest-derived filename so the test reaches digest validation.
+            archive = root / "project_data.tar.gz.age"
             archive.write_bytes(b"ciphertext")
             source_manifest = {
                 "format": 1,
