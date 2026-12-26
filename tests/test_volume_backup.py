@@ -15,6 +15,7 @@ class VolumeBackupTests(unittest.TestCase):
             if symlink:
                 info.type = tarfile.SYMTYPE
                 info.linkname = linkname
+                archive.addfile(info)
             else:
                 info.size = 1
                 import io
