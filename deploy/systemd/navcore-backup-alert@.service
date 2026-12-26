@@ -1,0 +1,7 @@
+[Unit]
+Description=NavCore backup failure notification hook for %i
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/navcore/backup.env
+ExecStart=/usr/local/sbin/navcore-backup-alert %i
