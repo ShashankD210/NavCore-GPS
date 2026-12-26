@@ -49,6 +49,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
     def test_unconfigured_ai_is_explicit(self):
+        _requests["127.0.0.1"].clear()
         with patch.dict(os.environ, {}, clear=True):
             status, payload = self.post(json.dumps({"message": "help"}).encode())
         self.assertEqual(status, 503)
