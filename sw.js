@@ -1,100 +1,19 @@
 'use strict';
-var SHELL_CACHE = 'navcore-shell-v1';
-var TILE_CACHE = 'navcore-tiles-v1';
-var ASSET_CACHE = 'navcore-assets-v1';
-var MAX_TILES = 300;
-var SHELL = ['./', './navcore.html', './navcore-core.js'];
-var TILE_HOSTS = ['basemaps.cartocdn.com','tile.openstreetmap.org','opentopomap.org','server.arcgisonline.com'];
-var SETTINGS_URL = new URL('/__navcore_tile_cache_enabled__', self.location.origin).href;
-
-self.addEventListener('install', function (event) {
-  event.waitUntil(caches.open(SHELL_CACHE).then(function (cache) { return cache.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
+var SHELL_CACHE='navcore-shell-v1', TILE_CACHE='navcore-tiles-v1', ASSET_CACHE='navcore-assets-v1';
+var MAX_TILES=300, SHELL=['./navcore.html','./navcore-core.js'];
+var TILE_HOSTS=['basemaps.cartocdn.com','tile.openstreetmap.org','opentopomap.org','server.arcgisonline.com'];
+var SETTINGS_URL=new URL('/__navcore_tile_cache_enabled__',self.location.origin).href;
+self.addEventListener('install',function(event){event.waitUntil(caches.open(SHELL_CACHE).then(function(c){return c.addAll(SHELL);}).then(function(){return self.skipWaiting();}));});
+self.addEventListener('activate',function(event){event.waitUntil(caches.keys().then(function(keys){return Promise.all(keys.filter(function(k){return ![SHELL_CACHE,TILE_CACHE,ASSET_CACHE].includes(k);}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
+self.addEventListener('message',function(event){var d=event.data||{};
+ if(d.type==='SET_TILE_CACHE')event.waitUntil(caches.open(SHELL_CACHE).then(function(c){return c.put(SETTINGS_URL,new Response(d.enabled?'1':'0'));}));
+ if(d.type==='CLEAR_TILE_CACHE')event.waitUntil(caches.delete(TILE_CACHE).then(function(){return caches.open(TILE_CACHE);}).then(function(c){return c.keys().then(function(keys){return Promise.all(keys.map(function(k){return c.delete(k);}));});}).then(function(){if(event.source)event.source.postMessage({type:'TILE_CACHE_CLEARED'});}));
 });
-self.addEventListener('activate', function (event) {
-  event.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (key) {
-      return ![SHELL_CACHE,TILE_CACHE,ASSET_CACHE].includes(key);
-    }).map(function (key) { return caches.delete(key); }));
-  }).then(function () { return self.clients.claim(); }));
-});
-self.addEventListener('message', function (event) {
-  var data = event.data || {};
-  if (data.type === 'SET_TILE_CACHE') {
-    event.waitUntil(caches.open(SHELL_CACHE).then(function (cache) {
-      return cache.put(SETTINGS_URL, new Response(data.enabled ? '1' : '0'));
-    }));
-  }
-  if (data.type === 'CLEAR_TILE_CACHE') {
-    event.waitUntil(caches.delete(TILE_CACHE).then(function () {
-      return caches.open(TILE_CACHE);
-    }).then(function (cache) { return cache.keys(); }).then(function (keys) {
-      return Promise.all(keys.map(function (key) { return caches.delete(key); }));
-    }).then(function () {
-      if (event.source) event.source.postMessage({ type:'TILE_CACHE_CLEARED' });
-    }));
-  }
-});
-function isTile(url) {
-  return url.protocol === 'https:' && TILE_HOSTS.some(function (host) {
-    return url.hostname === host || url.hostname.endsWith('.' + host);
-  }) && /\/(\d+)\/(\d+)\/(\d+)(\.png|\.jpg|\.jpeg)?(?:\?|$)/i.test(url.pathname + url.search);
-}
-function tileCachingEnabled() {
-  return caches.open(SHELL_CACHE).then(function (cache) {
-    return cache.match(SETTINGS_URL).then(function (response) { return !!response && response.text().then(function (v) { return v === '1'; }); });
-  });
-}
-function cacheTile(request, cached) {
-  return fetch(request).then(function (response) {
-    if (response.ok || response.type === 'opaque') {
-      caches.open(TILE_CACHE).then(function (cache) {
-        cache.put(request, response.clone()).then(function () {
-          cache.keys().then(function (keys) {
-            if (keys.length > MAX_TILES) return Promise.all(keys.slice(0, keys.length-MAX_TILES).map(function (key) { return cache.delete(key); }));
-          });
-        });
-      }).catch(function () {});
-    }
-    return response;
-  }).catch(function () {
-    if (cached) return cached;
-    throw new Error('Map tile unavailable offline');
-  });
-}
-self.addEventListener('fetch', function (event) {
-  var request = event.request;
-  if (request.method !== 'GET') return;
-  var url = new URL(request.url);
-  if (url.origin === self.location.origin) {
-    if (request.mode === 'navigate') {
-      event.respondWith(fetch(request).then(function (response) {
-        var copy = response.clone();
-        caches.open(SHELL_CACHE).then(function (cache) { cache.put('./navcore.html', copy); });
-        return response;
-      }).catch(function () { return caches.match('./navcore.html'); }));
-    } else if (url.pathname.endsWith('/navcore-core.js')) {
-      event.respondWith(caches.match(request).then(function (cached) { return cached || fetch(request); }));
-    }
-    return;
-  }
-  if (isTile(url)) {
-    event.respondWith(tileCachingEnabled().then(function (enabled) {
-      if (!enabled) return fetch(request);
-      return caches.open(TILE_CACHE).then(function (cache) {
-        return cache.match(request).then(function (cached) { return cacheTile(request,cached); });
-      });
-    }));
-    return;
-  }
-  if (url.hostname === 'unpkg.com' || url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
-    event.respondWith(caches.open(ASSET_CACHE).then(function (cache) {
-      return cache.match(request).then(function (cached) {
-        var network = fetch(request).then(function (response) {
-          if (response.ok) cache.put(request,response.clone());
-          return response;
-        });
-        return cached || network;
-      });
-    }));
-  }
+function isTile(u){return u.protocol==='https:'&&TILE_HOSTS.some(function(h){return u.hostname===h||u.hostname.endsWith('.'+h);})&&/\/(\d+)\/(\d+)\/(\d+)(?:@2x)?(?:\.(?:png|jpg|jpeg))?$/i.test(u.pathname);}
+function tileCachingEnabled(){return caches.open(SHELL_CACHE).then(function(c){return c.match(SETTINGS_URL).then(function(r){return r?r.text().then(function(v){return v==='1';}):false;});});}
+function cacheTile(req,cached){return fetch(req).then(function(res){if(res.ok||res.type==='opaque')caches.open(TILE_CACHE).then(function(c){c.put(req,res.clone()).then(function(){c.keys().then(function(keys){if(keys.length>MAX_TILES)return Promise.all(keys.slice(0,keys.length-MAX_TILES).map(function(k){return c.delete(k);}));});});}).catch(function(){});return res;}).catch(function(){if(cached)return cached;throw new Error('Map tile unavailable offline');});}
+self.addEventListener('fetch',function(event){var req=event.request;if(req.method!=='GET')return;var u=new URL(req.url);
+ if(u.origin===self.location.origin){if(req.mode==='navigate')event.respondWith(fetch(req).then(function(res){if(res.ok)caches.open(SHELL_CACHE).then(function(c){c.put('./navcore.html',res.clone());});return res;}).catch(function(){return caches.match('./navcore.html');}));else if(u.pathname.endsWith('/navcore-core.js'))event.respondWith(caches.match(req).then(function(c){return c||fetch(req);}));return;}
+ if(isTile(u)){event.respondWith(tileCachingEnabled().then(function(enabled){if(!enabled)return fetch(req);return caches.open(TILE_CACHE).then(function(c){return c.match(req).then(function(cached){return cacheTile(req,cached);});});}));return;}
+ if(['unpkg.com','fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname))event.respondWith(caches.open(ASSET_CACHE).then(function(c){return c.match(req).then(function(cached){return cached||fetch(req).then(function(res){if(res.ok)c.put(req,res.clone());return res;});});}));
 });

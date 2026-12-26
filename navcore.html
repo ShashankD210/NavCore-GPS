@@ -328,6 +328,10 @@ var tileCachingEnabled = localStorage.getItem("nc_tile_cache") === "1";
 var availableRoutes = [];
 var selectedRouteIndex = 0;
 var lastRerouteAt = 0;
+var lastReverseLookupAt = 0;
+var lastWeatherLookupAt = 0;
+var lastReverseLat = null, lastReverseLng = null;
+var lastWeatherLat = null, lastWeatherLng = null;
 
 var TILES = {
   dark:      { u: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',     a: '© CARTO © OSM contributors' },
@@ -434,7 +438,7 @@ function onPosErr(error) {
   if (!gpsFailed) { gpsFailed = true; doIP(); }
 }
 function doIP() {
-  fetch('https://ipapi.co/json/')
+  fetchWithTimeout('https://ipapi.co/json/')
     .then(function (r) { if (!r.ok) throw new Error('ipapi ' + r.status); return r.json(); })
     .then(function (d) {
       if (!d || typeof d.latitude !== 'number') throw new Error('invalid ipapi response');
@@ -446,7 +450,7 @@ function doIP() {
     .catch(function () { /* both GPS and IP failed */ });
 }
 function setGps(s) {
-  var m = { ok: ['dot','GPS'], approx: ['dot am','~GPS'], err: ['dot rd','No GPS'] };
+  var m = { ok: ['dot','GPS'], approx: ['dot am','~GPS'], paused: ['dot am','Paused'], err: ['dot rd','No GPS'] };
   var st = m[s] || m.err;
   document.getElementById('gDot').className = st[0];
   document.getElementById('gLbl').textContent = st[1];
@@ -462,8 +466,12 @@ function updateLocationDisplay(lat, lng) {
 }
 
 function reverseGeocode(lat, lng) {
+  var now = Date.now();
+  if (now - lastReverseLookupAt < 60000 && lastReverseLat !== null && hav(lat,lng,lastReverseLat,lastReverseLng) < 0.5) return;
+  lastReverseLookupAt = now; lastReverseLat = lat; lastReverseLng = lng;
+  if (!navigator.onLine) return;
   var url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng + '&zoom=16&addressdetails=1&email=navcore-gps-app%40example.com';
-  fetch(url, { headers: { 'Accept-Language': 'en', 'Accept': 'application/json' } })
+  fetchWithTimeout(url, { headers: { 'Accept-Language': 'en', 'Accept': 'application/json' } })
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(function (d) {
       var locText = document.getElementById('locText');
@@ -484,13 +492,17 @@ function reverseGeocode(lat, lng) {
 }
 
 function updateWeatherDisplay(lat, lng) {
+  var now = Date.now();
+  if (now - lastWeatherLookupAt < 300000 && lastWeatherLat !== null && hav(lat,lng,lastWeatherLat,lastWeatherLng) < 1) return;
+  lastWeatherLookupAt = now; lastWeatherLat = lat; lastWeatherLng = lng;
+  if (!navigator.onLine) return;
   var weatherIco = document.getElementById('weatherIco');
   var weatherText = document.getElementById('weatherText');
   if (!weatherIco || !weatherText) return;
 
   var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lng + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&timezone=auto';
 
-  fetch(url)
+  fetchWithTimeout(url)
     .then(function (r) { if (!r.ok) throw new Error('Weather ' + r.status); return r.json(); })
     .then(function (d) {
       if (!d || !d.current) return;
@@ -591,7 +603,7 @@ function geocode(q, isMain) {
     + encodeURIComponent(q)
     + '&limit=6&addressdetails=1&email=navcore-gps-app%40example.com';
 
-  fetch(url, { headers: { 'Accept-Language': 'en', 'Accept': 'application/json' } })
+  fetchWithTimeout(url, { headers: { 'Accept-Language': 'en', 'Accept': 'application/json' } })
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(function (d) { renderSugs(d, isMain); })
     .catch(function () {
@@ -663,7 +675,7 @@ function placeDest(lat, lng, name) {
 }
 
 function calcRoute() {
-  if (!dLat)         { toast('Select a destination first'); return; }
+  if (dLat === null || dLng === null) { toast('Select a destination first'); return; }
   if (uLat === null) { toast('Waiting for GPS…'); return; }
   if (routeFetching) { toast('Route request already in progress…'); return; }
 
@@ -674,6 +686,8 @@ function calcRoute() {
   routeOSRM()
     .catch(function (err) {
       console.warn('OSRM error:', err.message);
+      availableRoutes = [];
+      document.getElementById("routeChoices").innerHTML = "";
       toast('Route server unavailable — drawing direct line');
       straightLine();
     })
@@ -688,7 +702,7 @@ function routeOSRM() {
     + uLng + ',' + uLat + ';' + dLng + ',' + dLat
     + '?overview=full&geometries=geojson&steps=true&annotations=false&alternatives=3';
 
-  return fetch(url)
+  return fetchWithTimeout(url)
     .then(function (r) { if (!r.ok) throw new Error('OSRM HTTP ' + r.status); return r.json(); })
     .then(function (d) {
       if (!d || d.code !== "Ok" || !d.routes || !d.routes.length) throw new Error("OSRM: " + (d.code || "no routes"));
@@ -714,6 +728,7 @@ function chooseRoute(index) {
       type:osrmType(step.maneuver ? step.maneuver.type : "",step.maneuver ? step.maneuver.modifier : "")});
   });
   rSteps = steps;
+  if (navOn) { simIdx = 0; gpsNavDist = 0; lastGpsNavLat = uLat; lastGpsNavLng = uLng; }
   drawLine(rCoords,index === 0 ? "#00d4aa" : "#7c6eff",index === 0 ? 5 : 4,index === 0 ? null : "8,6");
   renderSteps(rSteps); renderRouteChoices();
 }
@@ -945,10 +960,10 @@ function stopNav(isArrival) {
 }
 
 function updateAIUI() {
-  var badge = document.getElementById('aiBadge');
-  badge.textContent = 'Built-in';
-  badge.style.cssText = 'background:rgba(0,212,170,.15);color:var(--ac);border-color:rgba(0,212,170,.3)';
-  document.getElementById('aiNote').textContent = 'Built-in navigation guidance · No external AI service connected';
+  var badge = document.getElementById("aiBadge");
+  badge.textContent = "Optional API";
+  badge.style.cssText = "background:rgba(124,110,255,.15);color:var(--ac2);border-color:rgba(124,110,255,.3)";
+  document.getElementById("aiNote").textContent = "Server-backed AI when configured · Built-in helper fallback";
 }
 
 function toggleAI() {
@@ -986,7 +1001,7 @@ function sendAI() {
   ctx.nav     = navOn;
   ctx.offline = isOffline;
 
-  fetch("/api/assistant",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:txt})})
+  fetchWithTimeout("/api/assistant",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:txt})})
     .then(function (response) { return response.json().then(function (data) { if (!response.ok) throw new Error(data.error || "Assistant unavailable"); return data; }); })
     .then(function (data) { thinking.textContent = data.answer; })
     .catch(function (error) { thinking.textContent = smartReply(txt.toLowerCase(),ctx) + " (Local helper — " + error.message + ")"; })
@@ -1052,6 +1067,13 @@ function smartReply(q, ctx) {
 }
 
 function hav(a,b,c,d) { return NavCoreCore.haversineKm(a,b,c,d); }
+function fetchWithTimeout(url, options) {
+  var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  var settings = Object.assign({},options || {});
+  if (controller) settings.signal = controller.signal;
+  var timer = setTimeout(function () { if (controller) controller.abort(); },15000);
+  return fetch(url,settings).finally(function () { clearTimeout(timer); });
+}
 function debounce(fn, ms) { var t; return function () { clearTimeout(t); t = setTimeout(fn, ms); }; }
 function toast(msg) {
   var el = document.getElementById('toast'); el.textContent = msg; el.classList.add('on');
