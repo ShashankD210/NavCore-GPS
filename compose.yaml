@@ -7,8 +7,12 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8080
+      REDIS_URL: ${REDIS_URL:-}
     expose:
       - "8080"
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 100
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
@@ -21,7 +25,7 @@ services:
         - CMD
         - python
         - -c
-        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/healthz', timeout=2).read()"
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/readyz', timeout=2).read()"
       interval: 30s
       timeout: 3s
       retries: 3
@@ -41,6 +45,9 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -54,6 +61,32 @@ services:
     networks:
       - backend
 
+  redis:
+    image: redis:7.4-alpine
+    profiles: ["redis"]
+    restart: unless-stopped
+    env_file:
+      - .env
+    command: >
+      sh -c 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+      --maxmemory 64mb --maxmemory-policy noeviction'
+    mem_limit: 96m
+    cpus: 0.5
+    pids_limit: 32
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - backend
+
 networks:
   backend:
     driver: bridge
@@ -61,3 +94,4 @@ networks:
 volumes:
   caddy_data:
   caddy_config:
+  redis_data:
