@@ -1,0 +1,13 @@
+[Unit]
+Description=NavCore encrypted Docker volume backup
+Wants=docker.service
+After=docker.service
+OnFailure=navcore-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/navcore/backup.env
+WorkingDirectory=/opt/navcore
+ExecStart=/usr/bin/python3 /opt/navcore/scripts/encrypted_volume_backup.py backup --destination /var/backups/navcore --retention-days 30
+UMask=0077
