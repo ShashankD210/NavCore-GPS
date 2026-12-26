@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   validate:
+    name: Validation
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -55,18 +56,16 @@ jobs:
         run: |
           node --check navcore-core.js
           node --check sw.js
-
       - name: Check Python entry points compile
-        run: python -m py_compile server.py generate_secret.py validate.py scripts/preflight.py scripts/volume_backup.py
+        run: python -m py_compile server.py generate_secret.py validate.py scripts/preflight.py scripts/volume_backup.py scripts/encrypted_volume_backup.py
       - name: Build container image
         run: docker build --tag navcore-gps:ci .
-
       - name: Validate Docker Compose configuration
         run: |
           cp .env.example .env
           docker compose config --quiet
       - name: Validate Caddy reverse proxy configuration
         run: |
-          docker run --rm -e NAVCORE_DOMAIN=example.com \
-            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+          docker run --rm -e NAVCORE_DOMAIN=example.com \\
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \\
             caddy:2.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
