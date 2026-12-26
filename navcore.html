@@ -1041,8 +1041,8 @@ function smartReply(q, ctx) {
     return 'Tap Route → type destination → Get Directions. OSRM gives real roads with turn-by-turn steps, completely free!';
   if (/offline|no internet|no network|no signal/.test(q))
     return ctx.offline
-      ? '⚡ You\'re offline now. Cached map tiles work, GPS tracks, but routing & search need internet.'
-      : 'Offline mode: map tiles cache after first load. Browse your route area while online to ensure offline coverage.';
+      ? 'You are offline. GPS may continue if your device provides fixes. Cached map tiles are available only for areas previously viewed from a configured self-hosted /tiles source; routing and search need internet.'
+      : 'Enable tile caching in Settings and configure a permitted self-hosted /tiles source. Tiles cache only as viewed; routing and search still need internet.';
   if (/osrm|routing engine|how.*route/.test(q))
     return 'NavCore uses OSRM — Open Source Routing Machine. 100% free, no signup, real OpenStreetMap road data.';
   if (/toll|highway|motorway/.test(q))
