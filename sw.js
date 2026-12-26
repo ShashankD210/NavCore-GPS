@@ -9,7 +9,14 @@ self.addEventListener('message',function(event){var d=event.data||{};
  if(d.type==='SET_TILE_CACHE')event.waitUntil(caches.open(SHELL_CACHE).then(function(c){return c.put(SETTINGS_URL,new Response(d.enabled?'1':'0'));}));
  if(d.type==='CLEAR_TILE_CACHE')event.waitUntil(caches.delete(TILE_CACHE).then(function(){return caches.open(TILE_CACHE);}).then(function(c){return c.keys().then(function(keys){return Promise.all(keys.map(function(k){return c.delete(k);}));});}).then(function(){if(event.source)event.source.postMessage({type:'TILE_CACHE_CLEARED'});}));
 });
-function isTile(u){return u.origin===self.location.origin&&/^\/tiles\/\d+\/\d+\/\d+(?:\.(?:png|jpg|jpeg))?$/i.test(u.pathname);}
+function isTile(u){
+  if(u.origin!==self.location.origin)return false;
+  var parts=u.pathname.split('/');
+  if(parts.length!==5||parts[1]!=='tiles')return false;
+  var y=parts[4],dot=y.lastIndexOf('.');
+  if(dot>0){var ext=y.slice(dot+1).toLowerCase();if(!['png','jpg','jpeg'].includes(ext))return false;y=y.slice(0,dot);}
+  return [parts[2],parts[3],y].every(function(v){return v.length>0&&Array.from(v).every(function(ch){return ch>='0'&&ch<='9';});});
+}
 function tileCachingEnabled(){return caches.open(SHELL_CACHE).then(function(c){return c.match(SETTINGS_URL).then(function(r){return r?r.text().then(function(v){return v==='1';}):false;});});}
 function cacheTile(req,cached){return fetch(req).then(function(res){if(res.ok||res.type==='opaque')caches.open(TILE_CACHE).then(function(c){c.put(req,res.clone()).then(function(){c.keys().then(function(keys){if(keys.length>MAX_TILES)return Promise.all(keys.slice(0,keys.length-MAX_TILES).map(function(k){return c.delete(k);}));});});}).catch(function(){});return res;}).catch(function(){if(cached)return cached;throw new Error('Map tile unavailable offline');});}
 self.addEventListener('fetch',function(event){var req=event.request;if(req.method!=='GET')return;var u=new URL(req.url);
