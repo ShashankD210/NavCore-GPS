@@ -1,6 +1,8 @@
 import json
+import os
 import threading
 import unittest
+from unittest.mock import patch
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 
@@ -47,10 +49,22 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
     def test_unconfigured_ai_is_explicit(self):
-        status, payload = self.post(json.dumps({"message": "help"}).encode())
-        self.assertIn(status, (200, 503))
-        if status == 503:
-            self.assertIn(b"OPENAI_API_KEY", payload)
+        with patch.dict(os.environ, {}, clear=True):
+            status, payload = self.post(json.dumps({"message": "help"}).encode())
+        self.assertEqual(status, 503)
+        self.assertIn(b"OPENAI_API_KEY", payload)
+
+    def test_rate_limit_returns_429(self):
+        _requests["127.0.0.1"].clear()
+        body = json.dumps({"message": "help"}).encode()
+        with patch.dict(os.environ, {}, clear=True):
+            statuses = [self.post(body)[0] for _ in range(11)]
+        self.assertEqual(statuses[-1], 429)
+
+    def test_rejects_oversized_http_body(self):
+        body = b'{"message":"' + (b"x" * 9000) + b'"}'
+        status, _ = self.post(body)
+        self.assertEqual(status, 413)
 
 
 if __name__ == "__main__":
