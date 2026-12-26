@@ -126,3 +126,7 @@ Modern Chrome, Edge, Firefox, and Safari. Service Workers and geolocation requir
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+## Security Reporting
+
+Please use GitHub's private vulnerability reporting feature rather than public issues for security vulnerabilities. See [SECURITY.md](SECURITY.md) for reporting guidance and deployment security expectations.
