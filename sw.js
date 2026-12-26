@@ -4,7 +4,7 @@ var MAX_TILES=300, SHELL=['./navcore.html','./navcore-core.js'];
 // Remote tile caching is disabled. Only same-origin /tiles/{z}/{x}/{y} requests qualify.
 var SETTINGS_URL=new URL('/__navcore_tile_cache_enabled__',self.location.origin).href;
 self.addEventListener('install',function(event){event.waitUntil(caches.open(SHELL_CACHE).then(function(c){return c.addAll(SHELL);}).then(function(){return self.skipWaiting();}));});
-self.addEventListener('activate',function(event){event.waitUntil(caches.keys().then(function(keys){return Promise.all(keys.filter(function(k){return ![SHELL_CACHE,TILE_CACHE,ASSET_CACHE].includes(k);}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
+self.addEventListener('activate',function(event){event.waitUntil(caches.keys().then(function(keys){return Promise.all(keys.filter(function(k){return k.indexOf('navcore-')===0&&![SHELL_CACHE,TILE_CACHE,ASSET_CACHE].includes(k);}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
 self.addEventListener('message',function(event){var d=event.data||{};
  if(d.type==='SET_TILE_CACHE')event.waitUntil(caches.open(SHELL_CACHE).then(function(c){return c.put(SETTINGS_URL,new Response(d.enabled?'1':'0'));}));
  if(d.type==='CLEAR_TILE_CACHE')event.waitUntil(caches.delete(TILE_CACHE).then(function(){return caches.open(TILE_CACHE);}).then(function(c){return c.keys().then(function(keys){return Promise.all(keys.map(function(k){return c.delete(k);}));});}).then(function(){if(event.source)event.source.postMessage({type:'TILE_CACHE_CLEARED'});}));
