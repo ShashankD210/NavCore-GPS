@@ -74,9 +74,9 @@ def backup(destination):
         raise RuntimeError("No configured NavCore Compose volumes exist yet.")
 
     # Flush Redis' AOF/RDB state before pausing containers for a consistent volume copy.
-    redis_id = run(["docker", "compose", "ps", "-q", "redis"], capture=True)
+    redis_id = run(["docker", "compose", "--profile", "redis", "ps", "-q", "redis"], capture=True)
     if redis_id:
-        run(["docker", "compose", "exec", "-T", "redis", "sh", "-c", 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SAVE'])
+        run(["docker", "compose", "--profile", "redis", "exec", "-T", "redis", "sh", "-c", 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SAVE'])
 
     containers = set()
     for volume in existing:
@@ -119,6 +119,8 @@ def restore(source, confirmation):
         raise ValueError("Restore is destructive. Re-run with --confirm-restore YES.")
     source = Path(source).expanduser().resolve()
     manifest_path = source / "manifest.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError("Backup manifest must be a regular file.")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("format") != 1 or not manifest.get("volumes"):
         raise ValueError("Unsupported or empty NavCore backup manifest.")
@@ -129,8 +131,10 @@ def restore(source, confirmation):
             raise ValueError("Backup manifest contains an invalid Docker volume name.")
         if not archive_name or Path(archive_name).name != archive_name or not archive_name.endswith(".tar.gz"):
             raise ValueError("Backup manifest contains an invalid archive filename.")
+        if archive_name != f"{volume}.tar.gz":
+            raise ValueError("Backup archive name does not match its Docker volume.")
         archive = source / archive_name
-        if not archive.is_file() or sha256(archive) != entry["sha256"]:
+        if archive.is_symlink() or not archive.is_file() or sha256(archive) != entry["sha256"]:
             raise ValueError(f"Backup archive missing or checksum mismatch: {entry['archive']}")
         validate_archive(archive)
 
