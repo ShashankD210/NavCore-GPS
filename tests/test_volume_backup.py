@@ -44,6 +44,29 @@ class VolumeBackupTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unsafe link"):
                 validate_archive(path)
 
+
+    def test_restore_rejects_manifest_archive_path_traversal_before_docker(self):
+        import json
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = {
+                "format": 1,
+                "volumes": [{"volume": "safe_volume", "archive": "../outside.tar.gz", "sha256": "0" * 64}],
+            }
+            (Path(temp) / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid archive filename"):
+                restore(temp, "YES")
+
+    def test_restore_rejects_invalid_volume_name_before_docker(self):
+        import json
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = {
+                "format": 1,
+                "volumes": [{"volume": "../outside", "archive": "safe.tar.gz", "sha256": "0" * 64}],
+            }
+            (Path(temp) / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid Docker volume"):
+                restore(temp, "YES")
+
     def test_restore_requires_explicit_confirmation_before_docker(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaisesRegex(ValueError, "Restore is destructive"):
