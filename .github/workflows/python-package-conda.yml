@@ -12,20 +12,17 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     env:
-      NAVCORE_TEST_REDIS_URL: redis://:navcore-ci-secret@localhost:6379/0
+      NAVCORE_TEST_REDIS_URL: redis://localhost:6379/0
     services:
       redis:
         image: redis:7.4-alpine
-        env:
-          REDIS_PASSWORD: navcore-ci-secret
         ports:
           - 6379:6379
         options: >-
-          --health-cmd "REDISCLI_AUTH=navcore-ci-secret redis-cli ping"
+          --health-cmd "redis-cli ping"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-        command: ["redis-server", "--requirepass", "navcore-ci-secret", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
