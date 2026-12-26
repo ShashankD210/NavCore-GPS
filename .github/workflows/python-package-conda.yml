@@ -37,3 +37,13 @@ jobs:
         run: python -m py_compile server.py generate_secret.py validate.py
       - name: Build container image
         run: docker build --tag navcore-gps:ci .
+
+      - name: Validate Docker Compose configuration
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+      - name: Validate Caddy reverse proxy configuration
+        run: |
+          docker run --rm -e NAVCORE_DOMAIN=example.com \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

@@ -10,6 +10,7 @@ import json
 import mimetypes
 import os
 import secrets
+import threading
 import time
 from collections import defaultdict, deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +27,7 @@ RATE_LIMIT = 10
 MAX_TRACKED_CLIENTS = 10_000
 RATE_LIMIT_SECRET = os.environ.get("NAVCORE_RATE_LIMIT_SECRET") or secrets.token_hex(32)
 _requests = defaultdict(deque)
+_rate_limit_lock = threading.Lock()
 
 
 def _client_bucket_key(address):
@@ -51,6 +53,11 @@ def _prune_rate_limits(now):
 
 
 class NavCoreHandler(SimpleHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        # Prevent slow clients from holding a worker thread indefinitely.
+        self.connection.settimeout(10)
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
@@ -101,16 +108,17 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
             return
 
         now = time.monotonic()
-        _prune_rate_limits(now)
         bucket_key = _client_bucket_key(self.client_address[0])
-        if bucket_key not in _requests and len(_requests) >= MAX_TRACKED_CLIENTS:
-            self._json(503, {"error": "Assistant is temporarily busy. Try again shortly."})
-            return
-        bucket = _requests[bucket_key]
-        if len(bucket) >= RATE_LIMIT:
-            self._json(429, {"error": "Too many assistant requests. Try again shortly."})
-            return
-        bucket.append(now)
+        with _rate_limit_lock:
+            _prune_rate_limits(now)
+            if bucket_key not in _requests and len(_requests) >= MAX_TRACKED_CLIENTS:
+                self._json(503, {"error": "Assistant is temporarily busy. Try again shortly."})
+                return
+            bucket = _requests[bucket_key]
+            if len(bucket) >= RATE_LIMIT:
+                self._json(429, {"error": "Too many assistant requests. Try again shortly."})
+                return
+            bucket.append(now)
 
         try:
             payload = json.loads(self.rfile.read(length))
