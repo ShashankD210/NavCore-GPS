@@ -48,6 +48,15 @@ class ServerTests(unittest.TestCase):
         connection.close()
         return response.status, payload
 
+    def test_responses_include_generated_request_id(self):
+        connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
+        connection.request("GET", "/healthz")
+        response = connection.getresponse()
+        response.read()
+        request_id = response.getheader("X-Request-ID")
+        connection.close()
+        self.assertRegex(request_id or "", r"^[0-9a-f]{32}$")
+
     def test_health_endpoint_does_not_require_provider_key(self):
         with patch.dict(os.environ, {}, clear=True):
             connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
