@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 import server
 from server import (
     app, _check_rate_limit, _client_bucket_key, _effective_client_address,
-    _redis_rate_limit, _requests,
+    _redis_rate_limit, _requests, _check_daily_budget,
 )
 
 
@@ -127,6 +127,25 @@ class ServerTests(unittest.TestCase):
         finally:
             client.delete("navcore:assistant:rate:" + key)
             client.close()
+
+    def test_local_daily_ai_budget_enforces_configured_ceiling(self):
+        with patch.object(server, "REDIS_URL", ""), patch.object(server, "AI_DAILY_REQUEST_LIMIT", 2):
+            server._daily_budget_day = None
+            server._daily_budget_count = 0
+            self.assertTrue(_check_daily_budget())
+            self.assertTrue(_check_daily_budget())
+            self.assertFalse(_check_daily_budget())
+
+    def test_daily_ai_budget_is_disabled_by_default(self):
+        with patch.object(server, "AI_DAILY_REQUEST_LIMIT", 0):
+            self.assertTrue(_check_daily_budget())
+
+    def test_redis_daily_ai_budget_uses_shared_atomic_counter(self):
+        fake = FakeRedis()
+        from server import _redis_daily_budget
+        self.assertTrue(_redis_daily_budget(fake, 2, "20991231", 86400))
+        self.assertTrue(_redis_daily_budget(fake, 2, "20991231", 86400))
+        self.assertFalse(_redis_daily_budget(fake, 2, "20991231", 86400))
 
     def test_local_rate_limit_returns_false_after_limit(self):
         with patch.object(server, "REDIS_URL", ""):
