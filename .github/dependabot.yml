@@ -1,23 +1,42 @@
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
+  - package-ecosystem: "pip"
+    directory: "/"
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-
-  - package-ecosystem: pip
-    directory: /
-    schedule:
-      interval: weekly
+      interval: "weekly"
+      day: "monday"
+      time: "04:30"
+      timezone: "UTC"
     open-pull-requests-limit: 5
     groups:
-      python-runtime:
+      python-dependencies:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
-  - package-ecosystem: docker
-    directory: /
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
-      interval: weekly
+      interval: "weekly"
+      day: "monday"
+      time: "04:45"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+      timezone: "UTC"
     open-pull-requests-limit: 5
