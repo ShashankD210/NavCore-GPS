@@ -1,6 +1,6 @@
 # NavCore GPS
 
-A lightweight GPS navigation web application using OpenStreetMap data, browser geolocation, OSRM routing, and an optional server-backed AI assistant.
+A lightweight GPS navigation web application using OpenStreetMap data, browser geolocation, OSRM routing, and an optional server-backed AI assistant. The backend uses Starlette ASGI served by Uvicorn.
 
 ## Features
 
@@ -15,7 +15,7 @@ A lightweight GPS navigation web application using OpenStreetMap data, browser g
 
 ## Quick Start
 
-Python 3.9+ is required. Start the included server (rather than Python's static-only server) so the AI endpoint and service worker are available:
+Python 3.9+ is required. Start the included Uvicorn-powered ASGI server (rather than a static-only file server) so the AI endpoint and service worker are available:
 
 ```bash
 python3 server.py
@@ -56,7 +56,7 @@ docker build -t navcore-gps .
 docker run --rm -p 8080:8080 --env-file .env navcore-gps
 ```
 
-The image runs as a non-root user and installs the small, pinned-range Redis client dependency. Redis is not required for local development; without `REDIS_URL`, the server uses its bounded in-process limiter.
+The image runs as a non-root user and installs the Starlette/Uvicorn ASGI runtime plus the Redis client dependency. Redis is not required for local development; without `REDIS_URL`, the server uses its bounded in-process limiter.
 
 ## Production deployment with automatic HTTPS
 
@@ -94,7 +94,7 @@ Before public launch, put an authenticated identity-aware gateway (for example, 
 
 Back up persistent Caddy and Redis volumes using a tested host-level backup process. For Redis, use Redis persistence/AOF and periodically test restore into an isolated instance before relying on it for shared rate-limit state. Rate-limit data is ephemeral protection state, so after a restore expect counters to reflect the restored snapshot rather than an exact live count.
 
-The included Python HTTP server remains a small deployment server, not a production ASGI/WSGI application server. Before scaling public traffic, migrate the handler to an ASGI framework/server or a production WSGI-compatible application with equivalent request limits, readiness semantics, proxy trust boundaries, and tests. Do not simply place Gunicorn around the current `BaseHTTPRequestHandler`; it is not a WSGI application.
+The backend is a Starlette ASGI application served by Uvicorn. The application preserves request-size limits, readiness semantics, proxy trust boundaries, request IDs, structured logs, and the existing same-origin routes. Keep Uvicorn updated and retain the reverse-proxy boundary; ASGI support does not replace identity-aware access controls, per-user quotas, or production monitoring.
 
 ## Optional AI Configuration
 
