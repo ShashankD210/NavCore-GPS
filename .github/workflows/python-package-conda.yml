@@ -18,9 +18,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validate HTML and Python
-        run: python validate.py
-      - name: Validate inline JavaScript
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Validate HTML, Python, and inline JavaScript
+        run: python validate.py
