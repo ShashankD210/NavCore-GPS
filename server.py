@@ -30,6 +30,7 @@ MAX_BODY = 8 * 1024
 MAX_PROVIDER_RESPONSE = 1024 * 1024
 RATE_WINDOW = 60
 RATE_LIMIT = 10
+AI_DAILY_REQUEST_LIMIT = max(0, int(os.environ.get("NAVCORE_AI_DAILY_REQUEST_LIMIT", "0")))
 MAX_TRACKED_CLIENTS = 10_000
 RATE_LIMIT_SECRET = os.environ.get("NAVCORE_RATE_LIMIT_SECRET") or secrets.token_hex(32)
 REDIS_URL = os.environ.get("REDIS_URL", "").strip()
@@ -38,11 +39,22 @@ _requests = defaultdict(deque)
 _redis_client = None
 _redis_client_lock = threading.Lock()
 _rate_limit_lock = threading.Lock()
+_daily_budget_lock = threading.Lock()
+_daily_budget_day = None
+_daily_budget_count = 0
 
 _REDIS_INCREMENT_SCRIPT = """
 local count = redis.call('INCR', KEYS[1])
 if count == 1 then
   redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+return count
+"""
+
+_REDIS_DAILY_BUDGET_SCRIPT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
 end
 return count
 """
@@ -94,6 +106,40 @@ def _redis_rate_limit(redis_client, bucket_key):
         _REDIS_INCREMENT_SCRIPT, 1, "navcore:assistant:rate:" + bucket_key, RATE_WINDOW
     )
     return int(count) <= RATE_LIMIT
+
+
+def _redis_daily_budget(redis_client, limit, day_key, ttl):
+    count = int(redis_client.eval(
+        _REDIS_DAILY_BUDGET_SCRIPT, 1, "navcore:assistant:daily:" + day_key, limit, ttl
+    ))
+    return count <= limit
+
+
+def _check_daily_budget():
+    """Enforce an optional UTC-day AI request ceiling; Redis shares it across replicas."""
+    global _daily_budget_day, _daily_budget_count
+    if AI_DAILY_REQUEST_LIMIT <= 0:
+        return True
+    now = datetime.datetime.now(datetime.timezone.utc)
+    day_key = now.strftime("%Y%m%d")
+    next_day = (now + datetime.timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    ttl = max(1, int((next_day - now).total_seconds()) + 60)
+    redis_client = _get_redis_client()
+    if redis_client is not None:
+        try:
+            return _redis_daily_budget(redis_client, AI_DAILY_REQUEST_LIMIT, day_key, ttl)
+        except Exception as exc:
+            raise RuntimeError("Shared AI daily budget is unavailable") from exc
+    with _daily_budget_lock:
+        if _daily_budget_day != day_key:
+            _daily_budget_day = day_key
+            _daily_budget_count = 0
+        if _daily_budget_count >= AI_DAILY_REQUEST_LIMIT:
+            return False
+        _daily_budget_count += 1
+        return True
 
 
 def _prune_rate_limits(now):
@@ -228,6 +274,17 @@ async def assistant(request):
     if not api_key:
         return JSONResponse(
             {"error": "AI backend is not configured. Set OPENAI_API_KEY on the server."},
+            status_code=503,
+        )
+    try:
+        if not await anyio.to_thread.run_sync(_check_daily_budget):
+            return JSONResponse(
+                {"error": "The configured daily AI request budget has been reached."},
+                status_code=429,
+            )
+    except RuntimeError:
+        return JSONResponse(
+            {"error": "AI usage protection is temporarily unavailable. Try again shortly."},
             status_code=503,
         )
     try:
