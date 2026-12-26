@@ -49,10 +49,10 @@ def validate_archive(path):
                 raise ValueError(f"Unsafe path in backup archive: {member.name}")
             if member.isdev() or member.isfifo():
                 raise ValueError(f"Unsupported special file in backup archive: {member.name}")
-            if member.issym() or member.islnk():
-                target = PurePosixPath(member.linkname)
-                if target.is_absolute() or ".." in target.parts:
-                    raise ValueError(f"Unsafe link in backup archive: {member.name}")
+            # Refuse all links in restore archives. Even a relative link can
+            # escape the extraction root when combined with a crafted path tree.
+            if member.type in (tarfile.SYMTYPE, tarfile.LNKTYPE) or member.issym() or member.islnk():
+                raise ValueError(f"Unsafe link in backup archive: {member.name}")
 
 
 def backup(destination):
