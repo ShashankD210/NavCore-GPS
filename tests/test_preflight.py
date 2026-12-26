@@ -28,6 +28,12 @@ class PreflightTests(unittest.TestCase):
         errors, _ = validate(values)
         self.assertEqual(len(errors), 2)
 
+    def test_rejects_reserved_example_subdomain(self):
+        values = self.valid_values()
+        values["NAVCORE_DOMAIN"] = "navcore.example.com"
+        errors, _ = validate(values)
+        self.assertTrue(any("NAVCORE_DOMAIN" in error for error in errors))
+
     def test_redis_url_requires_matching_strong_password(self):
         values = self.valid_values()
         values["REDIS_URL"] = "redis://:incorrect-password@redis:6379/0"
