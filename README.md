@@ -36,6 +36,17 @@ Copy the printed value into `NAVCORE_RATE_LIMIT_SECRET`. This secret HMACs clien
 
 A valid OpenAI API key must be issued by OpenAI. Set it only in the server environment as `OPENAI_API_KEY`; never put it in browser code, browser storage, or source control. If no provider key is configured, the AI endpoint returns a clear `503`.
 
+## Production environment preflight
+
+Before starting the public Compose deployment, validate the local `.env` file without printing its values:
+
+```bash
+python3 scripts/preflight.py --env-file .env
+chmod 600 .env
+```
+
+The check rejects placeholder domains and secrets, verifies Redis URL/password consistency when Redis is enabled, and enforces restrictive `.env` file permissions. It does not contact external services or prove that DNS, TLS, provider credentials, or the host firewall are correctly configured.
+
 ## Container setup
 
 Build and run the local container:
