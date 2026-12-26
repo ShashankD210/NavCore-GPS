@@ -2,13 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0a0c10">
 <title>NavCore GPS — Free Navigation</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous"/>
+<script src="./navcore-core.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -104,6 +105,9 @@ body{font-family:'Space Grotesk',sans-serif;background:#0a0c10;color:#e8eaf0;pos
 .rcard.on{display:block}
 .rcard-t{font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:7px}
 .rsteps{max-height:108px;overflow-y:auto}
+.route-choices{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}
+.route-choice{flex:1;min-width:100px;border:1px solid var(--br);border-radius:8px;background:var(--s1);color:var(--t2);padding:8px;font:600 11px 'Space Grotesk',sans-serif;cursor:pointer}
+.route-choice[aria-pressed="true"]{border-color:var(--ac);color:var(--ac);background:rgba(0,212,170,.08)}
 .rstep{display:flex;gap:9px;align-items:flex-start;padding:5px 0;border-bottom:1px solid var(--br);font-size:12px}
 .rstep:last-child{border-bottom:none}
 .rstep-ico{color:var(--ac2);flex-shrink:0;width:15px;text-align:center;margin-top:1px}
@@ -147,6 +151,8 @@ body{font-family:'Space Grotesk',sans-serif;background:#0a0c10;color:#e8eaf0;pos
 .ai-note{font-size:10px;color:var(--t3);text-align:center;line-height:1.4}
 .toast{position:absolute;top:122px;left:50%;transform:translateX(-50%);z-index:900;background:rgba(37,42,58,.97);border:1px solid var(--br);border-radius:22px;padding:8px 18px;font-size:13px;color:var(--tx);white-space:nowrap;opacity:0;transition:opacity .28s;pointer-events:none;box-shadow:var(--sh)}
 .toast.on{opacity:1}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 ::-webkit-scrollbar{width:3px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--br);border-radius:2px}
 @media(min-width:600px){
   .search-wrap{max-width:500px;left:50%;transform:translateX(-50%)}
@@ -162,11 +168,22 @@ body{font-family:'Space Grotesk',sans-serif;background:#0a0c10;color:#e8eaf0;pos
   <div class="modal">
     <div class="modal-ico">⚙️</div>
     <div class="modal-t">NavCore Settings</div>
-    <div class="modal-sub">NavCore uses free public routing by default. Optional routing credentials are stored in this browser only.</div>
+    <div class="modal-sub">Control location sharing, offline tile caching, and optional routing. Only enable tile caching for providers whose terms permit it.</div>
     <div class="modal-sec">
       <div class="modal-lbl">🗺 OpenRouteService Key <span style="font-weight:400;color:var(--t3)">(optional)</span></div>
       <input class="modal-inp" id="orsKeyIn" type="password" placeholder="Leave blank — OSRM routing is free">
       <div class="modal-hint">Default: <strong>OSRM public routing</strong> — free, no key, real roads + turn-by-turn steps.<br>With key: upgraded ORS routing options.</div>
+    </div>
+    <div class="modal-sec">
+      <div class="modal-lbl">📍 Location tracking</div>
+      <button class="abtn secondary" id="trackingToggle" type="button" onclick="toggleTracking()">Pause GPS tracking</button>
+      <div class="modal-hint">Pausing stops browser location updates until resumed. Browser permission can also be changed in site settings.</div>
+    </div>
+    <div class="modal-sec">
+      <label class="modal-lbl" for="tileCacheToggle">🗺 Offline tile cache</label>
+      <div><input id="tileCacheToggle" type="checkbox" onchange="setTileCaching(this.checked)"> Enable bounded cache (up to 300 viewed tiles)</div>
+      <button class="abtn secondary" type="button" onclick="clearTileCache()">Clear cached map tiles</button>
+      <div class="modal-hint">Caches tiles only as viewed; no bulk downloads. Check provider offline-use policies first. Coverage is best-effort, not guaranteed.</div>
     </div>
     <div class="modal-btns">
       <button class="abtn secondary" onclick="closeSettings()">Cancel</button>
@@ -233,6 +250,8 @@ body{font-family:'Space Grotesk',sans-serif;background:#0a0c10;color:#e8eaf0;pos
 <div class="sheet" id="sheet">
   <div class="handle" aria-hidden="true"></div>
   <div class="rcard" id="rcard">
+    <div class="rcard-t">Route options</div>
+    <div id="routeChoices" class="route-choices" role="group" aria-label="Available route alternatives"></div>
     <div class="rcard-t">Turn-by-turn directions</div>
     <div class="rsteps" id="rsteps" role="list"></div>
   </div>
@@ -303,6 +322,12 @@ var gpsNavMode   = false;
 var lastGpsNavLat = null;
 var lastGpsNavLng = null;
 var gpsNavDist   = 0;
+var geoWatchId = null;
+var trackingEnabled = true;
+var tileCachingEnabled = localStorage.getItem("nc_tile_cache") === "1";
+var availableRoutes = [];
+var selectedRouteIndex = 0;
+var lastRerouteAt = 0;
 
 var TILES = {
   dark:      { u: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',     a: '© CARTO © OSM contributors' },
@@ -345,6 +370,9 @@ window.addEventListener('load', function () {
   ai.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAI(); } });
 
   updateAIUI();
+  initOfflineSupport();
+  document.getElementById("tileCacheToggle").checked = tileCachingEnabled;
+  updateTrackingControl();
 });
 
 function setLayer(name) {
@@ -364,8 +392,26 @@ function gIcon() {
   return L.divIcon({ className: '', html: '<div class="gps-ring"></div>', iconSize: [18,18], iconAnchor: [9,9] });
 }
 function initGeo() {
-  if (!navigator.geolocation) { setGps('err'); doIP(); return; }
-  navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, timeout: 14000, maximumAge: 4000 });
+  if (!navigator.geolocation) { setGps("err"); doIP(); return; }
+  startTracking();
+}
+function startTracking() {
+  if (!navigator.geolocation) { toast("Geolocation is unavailable"); return; }
+  if (geoWatchId !== null) return;
+  trackingEnabled = true;
+  geoWatchId = navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy:true, timeout:14000, maximumAge:4000 });
+  updateTrackingControl();
+  toast("GPS tracking resumed");
+}
+function stopTracking() {
+  if (geoWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(geoWatchId);
+  geoWatchId = null; trackingEnabled = false; setGps("err"); updateTrackingControl();
+  toast("GPS tracking paused");
+}
+function toggleTracking() { if (trackingEnabled) stopTracking(); else startTracking(); }
+function updateTrackingControl() {
+  var button = document.getElementById("trackingToggle");
+  if (button) button.textContent = trackingEnabled ? "Pause GPS tracking" : "Resume GPS tracking";
 }
 function onPos(p) {
   uLat = p.coords.latitude; uLng = p.coords.longitude;
@@ -382,8 +428,9 @@ function onPos(p) {
     updateGpsNav(uLat, uLng, p.coords.speed !== null ? p.coords.speed * 3.6 : 0);
   }
 }
-function onPosErr() {
+function onPosErr(error) {
   setGps('err');
+  if (error && error.code === 1) toast("Location permission denied — allow it in browser site settings");
   if (!gpsFailed) { gpsFailed = true; doIP(); }
 }
 function doIP() {
@@ -476,6 +523,29 @@ function weatherIcon(code) {
   return '🌡️';
 }
 
+function initOfflineSupport() {
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+  navigator.serviceWorker.register("./sw.js").then(function (registration) {
+    var worker = navigator.serviceWorker.controller || registration.active || registration.waiting;
+    if (worker) worker.postMessage({type:"SET_TILE_CACHE",enabled:tileCachingEnabled});
+    navigator.serviceWorker.addEventListener("controllerchange",function () {
+      if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:"SET_TILE_CACHE",enabled:tileCachingEnabled});
+    });
+    navigator.serviceWorker.addEventListener("message",function (event) {
+      if (event.data && event.data.type === "TILE_CACHE_CLEARED") toast("Offline map cache cleared");
+    });
+  }).catch(function (error) { console.warn("Offline support unavailable:",error); });
+}
+function setTileCaching(enabled) {
+  tileCachingEnabled = !!enabled;
+  localStorage.setItem("nc_tile_cache",tileCachingEnabled ? "1" : "0");
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:"SET_TILE_CACHE",enabled:tileCachingEnabled});
+  toast(tileCachingEnabled ? "Tile caching enabled for viewed areas" : "Tile caching disabled");
+}
+function clearTileCache() {
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:"CLEAR_TILE_CACHE"});
+  else toast("Offline cache is not available yet");
+}
 function setNet(on) {
   isOffline = !on;
   document.getElementById('nDot').className = 'dot' + (on ? '' : ' rd');
@@ -508,6 +578,7 @@ function saveSettings() {
 
 function geocode(q, isMain) {
   if (!q || q.length < 3) { closeSugs(); return; }
+  if (!navigator.onLine) { var offline = document.getElementById("sugs"); offline.textContent = "Search requires an internet connection"; offline.classList.add("on"); return; }
   var now = Date.now();
   if (now - lastGeoAt < 1000) return;
   lastGeoAt = now;
@@ -615,37 +686,45 @@ function calcRoute() {
 function routeOSRM() {
   var url = 'https://router.project-osrm.org/route/v1/driving/'
     + uLng + ',' + uLat + ';' + dLng + ',' + dLat
-    + '?overview=full&geometries=geojson&steps=true&annotations=false';
+    + '?overview=full&geometries=geojson&steps=true&annotations=false&alternatives=3';
 
   return fetch(url)
     .then(function (r) { if (!r.ok) throw new Error('OSRM HTTP ' + r.status); return r.json(); })
     .then(function (d) {
-      if (!d || d.code !== 'Ok' || !d.routes || !d.routes.length)
-        throw new Error('OSRM: ' + (d.code || 'no routes'));
-
-      var route = d.routes[0];
-      document.getElementById('sDist').textContent = (route.distance / 1000).toFixed(1);
-      document.getElementById('sETA').textContent  = Math.round(route.duration / 60);
-
-      rCoords = route.geometry.coordinates.map(function (c) { return [c[1], c[0]]; });
-      drawLine(rCoords, '#00d4aa', 5, null);
-
-      var steps = [];
-      if (route.legs && route.legs[0] && route.legs[0].steps) {
-        route.legs[0].steps.forEach(function (s) {
-          steps.push({
-            instruction: osrmInstr(s),
-            name:        s.name || '',
-            distance:    s.distance || 0,
-            type:        osrmType(s.maneuver ? s.maneuver.type : '', s.maneuver ? s.maneuver.modifier : '')
-          });
-        });
-      }
-      rSteps = steps;
-      renderSteps(rSteps);
-      document.getElementById('navBtn').disabled = false;
-      toast('✓ Route ready — free, no key!');
+      if (!d || d.code !== "Ok" || !d.routes || !d.routes.length) throw new Error("OSRM: " + (d.code || "no routes"));
+      availableRoutes = NavCoreCore.normalizeRoutes(d.routes);
+      if (!availableRoutes.length) throw new Error("OSRM returned no usable route geometry");
+      chooseRoute(0);
+      document.getElementById("navBtn").disabled = false;
+      toast(availableRoutes.length > 1 ? "Route ready — choose an alternative" : "Route ready");
     });
+}
+
+function chooseRoute(index) {
+  if (!Number.isInteger(index) || !availableRoutes[index]) return;
+  selectedRouteIndex = index;
+  var route = availableRoutes[index];
+  document.getElementById("sDist").textContent = (route.distance/1000).toFixed(1);
+  document.getElementById("sETA").textContent = Math.round(route.duration/60);
+  navTD = route.distance/1000; navTE = route.duration/60;
+  rCoords = route.geometry.coordinates.map(function (c) { return [c[1],c[0]]; });
+  var steps = [];
+  if (route.legs && route.legs[0] && route.legs[0].steps) route.legs[0].steps.forEach(function (step) {
+    steps.push({instruction:osrmInstr(step),name:step.name || "",distance:step.distance || 0,
+      type:osrmType(step.maneuver ? step.maneuver.type : "",step.maneuver ? step.maneuver.modifier : "")});
+  });
+  rSteps = steps;
+  drawLine(rCoords,index === 0 ? "#00d4aa" : "#7c6eff",index === 0 ? 5 : 4,index === 0 ? null : "8,6");
+  renderSteps(rSteps); renderRouteChoices();
+}
+function renderRouteChoices() {
+  var el = document.getElementById("routeChoices"); el.innerHTML = "";
+  availableRoutes.forEach(function (route,index) {
+    var button = document.createElement("button"); button.type = "button"; button.className = "route-choice";
+    button.setAttribute("aria-pressed",String(index === selectedRouteIndex));
+    button.textContent = (index === 0 ? "Recommended" : "Alternative " + index) + " · " + (route.distance/1000).toFixed(1) + " km · " + Math.round(route.duration/60) + " min";
+    button.addEventListener("click",function () { chooseRoute(index); }); el.appendChild(button);
+  });
 }
 
 function osrmType(type, modifier) {
@@ -795,6 +874,9 @@ function updateGpsNav(lat, lng, speedKmh) {
 
   var closest = findClosestRoutePoint(lat, lng);
   if (!closest) return;
+  if (closest.dist > 0.08 && Date.now() - lastRerouteAt > 20000 && !routeFetching) {
+    lastRerouteAt = Date.now(); toast("Off route — recalculating from GPS position"); calcRoute(); return;
+  }
 
   if (lastGpsNavLat !== null && lastGpsNavLng !== null) {
     var moved = hav(lastGpsNavLat, lastGpsNavLng, lat, lng);
@@ -824,17 +906,8 @@ function updateGpsNav(lat, lng, speedKmh) {
 
 function findClosestRoutePoint(lat, lng) {
   if (!rCoords || !rCoords.length) return null;
-  var minDist = Infinity;
-  var closestIdx = simIdx;
-  var startIdx = Math.max(0, simIdx - 5);
-  for (var i = startIdx; i < rCoords.length; i++) {
-    var d = hav(lat, lng, rCoords[i][0], rCoords[i][1]);
-    if (d < minDist) {
-      minDist = d;
-      closestIdx = i;
-    }
-  }
-  return { idx: closestIdx, dist: minDist };
+  var nearest = NavCoreCore.nearestRoutePoint(lat,lng,rCoords,Math.max(0,simIdx-5));
+  return nearest ? {idx:nearest.index,dist:nearest.distanceKm} : null;
 }
 
 function stopNav(isArrival) {
@@ -857,7 +930,8 @@ function stopNav(isArrival) {
     document.getElementById('sbarEl').style.display = 'flex';
     document.getElementById('destIn').value = '';
   }
-  rCoords = []; rSteps = [];
+  rCoords = []; rSteps = []; availableRoutes = [];
+  document.getElementById("routeChoices").innerHTML = "";
   document.getElementById('rcard').classList.remove('on');
   showOfflineBar();
   var gpsNavBtn = document.getElementById('gpsNavBtn');
@@ -912,12 +986,11 @@ function sendAI() {
   ctx.nav     = navOn;
   ctx.offline = isOffline;
 
-  setTimeout(function () {
-    thinking.textContent = smartReply(txt.toLowerCase(), ctx);
-    thinking.classList.remove('thinking');
-    document.getElementById('aiSend').disabled = false;
-    document.getElementById('aiMsgs').scrollTop = document.getElementById('aiMsgs').scrollHeight;
-  }, 380);
+  fetch("/api/assistant",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:txt})})
+    .then(function (response) { return response.json().then(function (data) { if (!response.ok) throw new Error(data.error || "Assistant unavailable"); return data; }); })
+    .then(function (data) { thinking.textContent = data.answer; })
+    .catch(function (error) { thinking.textContent = smartReply(txt.toLowerCase(),ctx) + " (Local helper — " + error.message + ")"; })
+    .finally(function () { thinking.classList.remove("thinking"); document.getElementById("aiSend").disabled = false; document.getElementById("aiMsgs").scrollTop = document.getElementById("aiMsgs").scrollHeight; });
 }
 
 function smartReply(q, ctx) {
@@ -978,11 +1051,7 @@ function smartReply(q, ctx) {
   return 'I can help with routes, ETA, parking, fuel, offline mode and navigation tips. Try "how do I get directions?" to start!';
 }
 
-function hav(a, b, c, d) {
-  var R = 6371, p = (c-a)*Math.PI/180, q = (d-b)*Math.PI/180;
-  var x = Math.sin(p/2)*Math.sin(p/2) + Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(q/2)*Math.sin(q/2);
-  return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1-x));
-}
+function hav(a,b,c,d) { return NavCoreCore.haversineKm(a,b,c,d); }
 function debounce(fn, ms) { var t; return function () { clearTimeout(t); t = setTimeout(fn, ms); }; }
 function toast(msg) {
   var el = document.getElementById('toast'); el.textContent = msg; el.classList.add('on');
