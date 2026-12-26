@@ -57,6 +57,21 @@ class ServerTests(unittest.TestCase):
         connection.close()
         self.assertRegex(request_id or "", r"^[0-9a-f]{32}$")
 
+    def test_structured_logs_omit_query_strings_and_correlate_request_id(self):
+        with patch("builtins.print") as emit:
+            connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
+            connection.request("GET", "/healthz?token=do-not-log")
+            response = connection.getresponse()
+            response.read()
+            request_id = response.getheader("X-Request-ID")
+            connection.close()
+        self.assertEqual(emit.call_count, 1)
+        event = json.loads(emit.call_args.args[0])
+        self.assertEqual(event["event"], "http_request")
+        self.assertEqual(event["path"], "/healthz")
+        self.assertEqual(event["request_id"], request_id)
+        self.assertNotIn("do-not-log", emit.call_args.args[0])
+
     def test_health_endpoint_does_not_require_provider_key(self):
         with patch.dict(os.environ, {}, clear=True):
             connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
