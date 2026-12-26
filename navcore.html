@@ -162,17 +162,11 @@ body{font-family:'Space Grotesk',sans-serif;background:#0a0c10;color:#e8eaf0;pos
   <div class="modal">
     <div class="modal-ico">⚙️</div>
     <div class="modal-t">NavCore Settings</div>
-    <div class="modal-sub">All features work with <strong>zero API keys</strong>.<br>Keys are optional upgrades stored locally only.</div>
+    <div class="modal-sub">NavCore uses free public routing by default. Optional routing credentials are stored in this browser only.</div>
     <div class="modal-sec">
       <div class="modal-lbl">🗺 OpenRouteService Key <span style="font-weight:400;color:var(--t3)">(optional)</span></div>
       <input class="modal-inp" id="orsKeyIn" type="password" placeholder="Leave blank — OSRM routing is free">
-      <div class="modal-hint">Default: <strong>OSRM public routing</strong> — free, no key, real roads + turn-by-turn steps.<br>With key: upgraded ORS data &amp; pedestrian/cycling modes.</div>
-    </div>
-    <div class="mdiv"></div>
-    <div class="modal-sec">
-      <div class="modal-lbl">🤖 Anthropic API Key <span style="font-weight:400;color:var(--t3)">(optional)</span></div>
-      <input class="modal-inp" id="claudeKeyIn" type="password" placeholder="sk-ant-... (leave blank for built-in replies)">
-      <div class="modal-hint">Default: <strong>smart built-in replies</strong> for 13+ navigation topics.<br>With key: full <strong class="c2">Claude AI</strong> — any question answered in context.</div>
+      <div class="modal-hint">Default: <strong>OSRM public routing</strong> — free, no key, real roads + turn-by-turn steps.<br>With key: upgraded ORS routing options.</div>
     </div>
     <div class="modal-btns">
       <button class="abtn secondary" onclick="closeSettings()">Cancel</button>
@@ -274,7 +268,7 @@ body{font-family:'Space Grotesk',sans-serif;background:#0a0c10;color:#e8eaf0;pos
     <textarea class="ai-inp" id="aiInp" placeholder="Ask about your route…" rows="1" aria-label="AI message"></textarea>
     <button class="ai-send" id="aiSend" onclick="sendAI()" aria-label="Send">➤</button>
   </div>
-  <div class="ai-note" id="aiNote">No key needed · Add <a href="#" onclick="openSettings();return false">Anthropic key</a> for full Claude AI</div>
+  <div class="ai-note" id="aiNote">Built-in navigation guidance · No external AI service connected</div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -288,7 +282,6 @@ var map, tileL, uMark, dMark, rLine;
 var uLat = null, uLng = null;
 var dLat = null, dLng = null;
 var ORS_KEY    = localStorage.getItem('nc_ors')    || '';
-var CLAUDE_KEY = localStorage.getItem('nc_claude') || '';
 var routeMode    = false;
 var navOn        = false;
 var arrivedFlag  = false;
@@ -500,7 +493,6 @@ function myLoc() {
 
 function openSettings() {
   document.getElementById('orsKeyIn').value    = ORS_KEY;
-  document.getElementById('claudeKeyIn').value = CLAUDE_KEY;
   document.getElementById('settingsModal').classList.add('on');
 }
 function closeSettings() {
@@ -508,12 +500,10 @@ function closeSettings() {
 }
 function saveSettings() {
   ORS_KEY    = document.getElementById('orsKeyIn').value.trim();
-  CLAUDE_KEY = document.getElementById('claudeKeyIn').value.trim();
   ORS_KEY    ? localStorage.setItem('nc_ors',    ORS_KEY)    : localStorage.removeItem('nc_ors');
-  CLAUDE_KEY ? localStorage.setItem('nc_claude', CLAUDE_KEY) : localStorage.removeItem('nc_claude');
   closeSettings();
   updateAIUI();
-  toast((ORS_KEY || CLAUDE_KEY) ? '✓ Settings saved' : 'Settings cleared — running 100% free');
+  toast(ORS_KEY ? '✓ Routing settings saved' : 'Settings cleared — using free OSRM routing');
 }
 
 function geocode(q, isMain) {
@@ -881,15 +871,10 @@ function stopNav(isArrival) {
 }
 
 function updateAIUI() {
-  var has = !!CLAUDE_KEY;
   var badge = document.getElementById('aiBadge');
-  badge.textContent = has ? 'Claude AI' : 'Built-in';
-  badge.style.cssText = has
-    ? 'background:rgba(124,110,255,.2);color:var(--ac2);border-color:rgba(124,110,255,.35)'
-    : 'background:rgba(0,212,170,.15);color:var(--ac);border-color:rgba(0,212,170,.3)';
-  document.getElementById('aiNote').innerHTML = has
-    ? '🟢 Claude AI connected — full intelligence active'
-    : 'No key needed · Add <a href="#" onclick="openSettings();return false">Anthropic key</a> for full Claude AI';
+  badge.textContent = 'Built-in';
+  badge.style.cssText = 'background:rgba(0,212,170,.15);color:var(--ac);border-color:rgba(0,212,170,.3)';
+  document.getElementById('aiNote').textContent = 'Built-in navigation guidance · No external AI service connected';
 }
 
 function toggleAI() {
