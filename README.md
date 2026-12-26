@@ -71,7 +71,7 @@ Redis is not published to the host; it is reachable only on the private Compose 
 
 The rate limiter is not user authentication. For public consumer access, add an identity provider or authenticated API gateway with per-user quotas and abuse controls before enabling expensive AI features. Do not put a shared bearer secret in browser JavaScript.
 
-Caddy adds HSTS and baseline security headers, caps assistant request bodies at the edge, and proxies to the private app service. The application enforces its own body limit and connection timeout. The Compose stack applies memory, CPU, and process-count limits; tune them to your host and workload. Keep Docker and the host OS patched, back up persistent volumes, and monitor container health and provider usage.
+Caddy adds HSTS and baseline security headers, caps assistant request bodies at the edge, and proxies to the private app service. It overwrites X-Forwarded-For with the actual TCP peer address; the app trusts a single forwarded IP only when NAVCORE_TRUST_PROXY is enabled and its direct peer is private. This is enabled only in the Compose app service, which is not published to the host. Do not enable proxy trust for a directly reachable app or an edge proxy that does not sanitize this header. The application enforces its own body limit and connection timeout. The Compose stack applies memory, CPU, and process-count limits; tune them to your host and workload. Keep Docker and the host OS patched, back up persistent volumes, and monitor container health and provider usage.
 
 ## Optional AI Configuration
 
