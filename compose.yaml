@@ -7,8 +7,12 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8080
+      NAVCORE_TRUST_PROXY: "true"
     expose:
       - "8080"
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 100
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
@@ -41,6 +45,9 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
