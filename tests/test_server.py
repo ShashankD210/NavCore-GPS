@@ -6,7 +6,7 @@ from unittest.mock import patch
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 
-from server import NavCoreHandler, _requests
+from server import NavCoreHandler, _client_bucket_key, _requests
 
 
 class ServerTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class ServerTests(unittest.TestCase):
         cls.thread.join(timeout=2)
 
     def setUp(self):
-        _requests["127.0.0.1"].clear()
+        _requests.clear()
 
     def post(self, body, content_type="application/json"):
         connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
@@ -34,6 +34,19 @@ class ServerTests(unittest.TestCase):
         payload = response.read()
         connection.close()
         return response.status, payload
+
+    def test_health_endpoint_does_not_require_provider_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
+            connection.request("GET", "/healthz")
+            response = connection.getresponse()
+            payload = json.loads(response.read())
+            connection.close()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(payload, {"status": "ok", "ai_configured": False})
+
+    def test_rate_limit_bucket_does_not_store_raw_ip(self):
+        self.assertNotEqual(_client_bucket_key("127.0.0.1"), "127.0.0.1")
 
     def test_rejects_wrong_content_type(self):
         status, _ = self.post(b'{}', "text/plain")
@@ -52,14 +65,12 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
     def test_unconfigured_ai_is_explicit(self):
-        _requests["127.0.0.1"].clear()
         with patch.dict(os.environ, {}, clear=True):
             status, payload = self.post(json.dumps({"message": "help"}).encode())
         self.assertEqual(status, 503)
         self.assertIn(b"OPENAI_API_KEY", payload)
 
     def test_rate_limit_returns_429(self):
-        _requests["127.0.0.1"].clear()
         body = json.dumps({"message": "help"}).encode()
         with patch.dict(os.environ, {}, clear=True):
             statuses = [self.post(body)[0] for _ in range(11)]
