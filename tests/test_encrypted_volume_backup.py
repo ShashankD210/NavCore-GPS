@@ -62,7 +62,7 @@ class EncryptedBackupTests(unittest.TestCase):
                 patch.object(backup.shutil, "which", return_value="/usr/bin/age"),
                 patch.object(backup, "run") as run,
             ):
-                with self.assertRaisesRegex(ValueError, "ciphertext checksum mismatch"):
+                with self.assertRaisesRegex(ValueError, "Encrypted archive checksum mismatch"):
                     backup.restore_backup(root, identity)
                 run.assert_not_called()
 
