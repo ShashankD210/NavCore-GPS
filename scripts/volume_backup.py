@@ -122,19 +122,32 @@ def restore(source, confirmation):
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise ValueError("Backup manifest must be a regular file.")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("format") != 1 or not manifest.get("volumes"):
-        raise ValueError("Unsupported or empty NavCore backup manifest.")
-    for entry in manifest["volumes"]:
+    if not isinstance(manifest, dict) or manifest.get("format") != 1:
+        raise ValueError("Unsupported NavCore backup manifest.")
+    entries = manifest.get("volumes")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Backup manifest contains no volumes.")
+    configured_volumes = set(compose_volumes().values())
+    seen_volumes = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("Backup manifest contains an invalid volume entry.")
         volume = entry.get("volume", "")
         archive_name = entry.get("archive", "")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", volume):
             raise ValueError("Backup manifest contains an invalid Docker volume name.")
+        if volume not in configured_volumes or volume in seen_volumes:
+            raise ValueError("Backup manifest contains an unknown or duplicate Compose volume.")
+        seen_volumes.add(volume)
         if not archive_name or Path(archive_name).name != archive_name or not archive_name.endswith(".tar.gz"):
             raise ValueError("Backup manifest contains an invalid archive filename.")
         if archive_name != f"{volume}.tar.gz":
             raise ValueError("Backup archive name does not match its Docker volume.")
+        digest = entry.get("sha256", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("Backup manifest contains an invalid SHA-256 digest.")
         archive = source / archive_name
-        if archive.is_symlink() or not archive.is_file() or sha256(archive) != entry["sha256"]:
+        if archive.is_symlink() or not archive.is_file() or sha256(archive) != digest:
             raise ValueError(f"Backup archive missing or checksum mismatch: {entry['archive']}")
         validate_archive(archive)
 
