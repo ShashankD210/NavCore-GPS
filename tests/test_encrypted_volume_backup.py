@@ -57,8 +57,10 @@ class EncryptedBackupTests(unittest.TestCase):
                 }],
             }
             (root / "manifest.json").write_text(json.dumps(manifest))
-            with patch.object(backup.shutil, "which", return_value="/usr/bin/age"), \
-                 patch.object(backup, "run") as run:
+            with (
+                patch.object(backup.shutil, "which", return_value="/usr/bin/age"),
+                patch.object(backup, "run") as run,
+            ):
                 with self.assertRaisesRegex(ValueError, "ciphertext checksum mismatch"):
                     backup.restore_backup(root, identity)
                 run.assert_not_called()
@@ -102,8 +104,10 @@ class EncryptedBackupTests(unittest.TestCase):
                 }],
             }
             (source / "manifest.json").write_text(json.dumps(manifest))
-            with patch.object(backup.shutil, "which", return_value="/usr/bin/age"), \\
-                 patch.object(backup, "run") as run:
+            with (
+                patch.object(backup.shutil, "which", return_value="/usr/bin/age"),
+                patch.object(backup, "run") as run,
+            ):
                 with self.assertRaisesRegex(ValueError, "invalid archive filename"):
                     backup.restore_backup(source, identity)
                 run.assert_not_called()
