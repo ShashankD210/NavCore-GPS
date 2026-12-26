@@ -157,7 +157,15 @@ sudo systemctl list-timers navcore-backup.timer
 
 The service runs daily at 02:30 host-local time with up to 15 minutes of randomized delay. It runs as root so it can access the Docker daemon and named volumes; restrict host access accordingly. Install an executable at `/usr/local/sbin/navcore-backup-alert` to deliver failure notifications to the monitoring channel you choose. The alert unit passes the failed unit name as its argument. A sample contract is documented in `deploy/systemd/README.md`.
 
-This is a host-side deployment template, not an active schedule: it must be installed on the real Docker host and tested there. The repository does not have access to that host. Off-site object storage (S3 or another provider) is intentionally not configured until a destination is selected. For disaster recovery, keep an encrypted copy off-host and separately protect the age identity; run an isolated-host restore drill before treating the backup as production-ready.
+#### Optional Amazon S3 off-site copy
+
+The encrypted backup helper can upload the completed age-encrypted directory to S3 after local creation. Install and configure AWS CLI on the host using an instance/task role or another short-lived credential mechanism with least-privilege access to one dedicated bucket/prefix. Do not put AWS access keys in this repository or in the backup manifest.
+
+Set `BACKUP_S3_URI=s3://your-private-bucket/navcore` in the root-only `/etc/navcore/backup.env`. The upload uses S3 server-side AES256 encryption in addition to age client-side encryption, then checks that every uploaded object's remote size matches its local encrypted file. It uploads only the encrypted directory, never the temporary plaintext archives. The S3 upload is optional; omit the variable to use local encrypted backups only.
+
+The timer invokes the helper with its environment, so no unit change is needed. After setting the variable, run a manual backup and verify the resulting objects in the bucket. Configure a bucket lifecycle rule for the selected prefix (for example, transition/expire according to your recovery objectives), enable bucket versioning if appropriate, block public access, enforce TLS, and consider Object Lock if immutable retention is required. Size checks detect incomplete/missing objects but are not a substitute for an isolated decrypt-and-restore drill. AWS account, bucket, IAM role, lifecycle policy, and credentials must be provisioned by the operator.
+
+This is a host-side deployment template, not an active schedule: it must be installed on the real Docker host and tested there. The repository does not have access to that host. S3 upload support is available but remains disabled until a private bucket and host IAM role are configured. For disaster recovery, keep an encrypted copy off-host and separately protect the age identity; run an isolated-host restore drill before treating the backup as production-ready.
 
 ## Operations, observability, and recovery
 
