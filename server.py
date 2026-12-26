@@ -303,8 +303,8 @@ app = Starlette(
     debug=False,
     routes=routes,
     middleware=[
-        Middleware(BaseHTTPMiddleware, dispatch=reject_private_paths),
         Middleware(BaseHTTPMiddleware, dispatch=request_observability),
+        Middleware(BaseHTTPMiddleware, dispatch=reject_private_paths),
     ],
 )
 
