@@ -21,19 +21,45 @@ python3 server.py
 # Visit http://localhost:8080/navcore.html
 ```
 
-For another device or a public deployment, use HTTPS and deploy behind a production web server/reverse proxy. The included server binds to 127.0.0.1 and is intended for local development.
+The local server binds to `127.0.0.1` by default. Set `HOST=0.0.0.0` only inside a container or behind a trusted reverse proxy; do not expose this development server directly to the public internet.
 
-## Optional AI Configuration
+## Environment and random secrets
 
-Set the provider key only in the server environment. Never place it in `navcore.html`, browser storage, source control, or a client-side configuration file.
+Copy `.env.example` to `.env` for local configuration. Generate a cryptographically random NavCore rate-limit privacy secret with:
 
 ```bash
-export OPENAI_API_KEY="your-server-side-key"
+python3 generate_secret.py
+```
+
+Copy the printed value into `NAVCORE_RATE_LIMIT_SECRET` in your local `.env`. This secret is generated using Python's `secrets` module and is used to HMAC client identifiers before they are held in the in-memory rate limiter. It is **not** an OpenAI API key and cannot authenticate with OpenAI.
+
+A valid OpenAI API key must be issued by OpenAI. A random string cannot be used as a provider credential. Set that real key only in the server environment as `OPENAI_API_KEY`; never put it in `navcore.html`, browser storage, source control, or a client-side configuration file. The repository intentionally contains no live key.
+
+For a shell session, export the variables before starting the server:
+
+```bash
+export NAVCORE_RATE_LIMIT_SECRET="paste-generated-secret-here"
+export OPENAI_API_KEY="your-provider-issued-key"
 export OPENAI_MODEL="gpt-4.1-mini"  # optional
 python3 server.py
 ```
 
-The assistant endpoint applies an 8 KB request-body limit, a 2,000-character message limit, a per-IP in-memory rate limit, and a provider timeout. Configure stronger shared rate limiting, authentication, monitoring, and TLS at the deployment layer before exposing the service publicly. If no key is configured, the UI falls back to its built-in rule-based helper.
+If no provider key is configured, the AI endpoint returns a clear `503` and the UI falls back to its built-in rule-based helper. The `/healthz` endpoint reports basic process health and whether AI is configured; it never returns secret values.
+
+## Container setup
+
+Build and run the local container:
+
+```bash
+docker build -t navcore-gps .
+docker run --rm -p 8080:8080 --env-file .env navcore-gps
+```
+
+The image runs as a non-root user and exposes port 8080. Provide `.env` locally; it is ignored by Git. For public use, terminate TLS at a reverse proxy, use shared rate limiting/authentication, set resource limits, and prefer a production-grade application server. The included standard-library server is intended for development and private testing, not high-volume public hosting.
+
+## Optional AI Configuration
+
+The assistant endpoint applies an 8 KB request-body limit, a 2,000-character message limit, bounded per-client in-memory rate-limit state, a provider timeout, and a 1 MB provider-response limit. Client IPs are HMACed in memory rather than stored as raw addresses. The built-in limiter is process-local; use a shared gateway or Redis-backed limiter for multi-worker production deployments.
 
 ## Offline Maps and Tile Caching
 
@@ -57,7 +83,7 @@ GitHub Actions runs these checks for pushes and pull requests.
 
 ## Data Sources and Usage
 
-- Map tiles: CARTO, OpenStreetMap, Esri, and OpenTopoMap.
+- Map tiles: OpenStreetMap, Esri, and OpenTopoMap; use only providers whose terms permit the intended navigation use.
 - Routing: public OSRM endpoint.
 - Search and reverse geocoding: Nominatim.
 - Weather: Open-Meteo.
