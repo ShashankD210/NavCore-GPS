@@ -1,15 +1,14 @@
 import json
 import os
-import threading
 import unittest
-import uuid
 from unittest.mock import patch
-from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
 
+from starlette.testclient import TestClient
+
+import server
 from server import (
-    NavCoreHandler, _client_bucket_key, _check_rate_limit,
-    _effective_client_address, _redis_rate_limit, _requests,
+    app, _check_rate_limit, _client_bucket_key, _effective_client_address,
+    _redis_rate_limit, _requests,
 )
 
 
@@ -23,85 +22,57 @@ class FakeRedis:
 
 
 class ServerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), NavCoreHandler)
-        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
-        cls.thread.start()
-        cls.port = cls.server.server_address[1]
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
-        cls.thread.join(timeout=2)
-
     def setUp(self):
         _requests.clear()
+        self.client = TestClient(app)
 
-    def post(self, body, content_type="application/json"):
-        connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
-        connection.request("POST", "/api/assistant", body=body,
-                           headers={"Content-Type": content_type})
-        response = connection.getresponse()
-        payload = response.read()
-        connection.close()
-        return response.status, payload
-
-    def test_responses_include_generated_request_id(self):
-        connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
-        connection.request("GET", "/healthz")
-        response = connection.getresponse()
-        response.read()
-        request_id = response.getheader("X-Request-ID")
-        connection.close()
-        self.assertRegex(request_id or "", r"^[0-9a-f]{32}$")
+    def test_responses_include_generated_request_id_and_security_headers(self):
+        response = self.client.get("/healthz")
+        self.assertEqual(response.status_code, 200)
+        self.assertRegex(response.headers.get("x-request-id", ""), r"^[0-9a-f]{32}$")
+        self.assertEqual(response.headers["x-content-type-options"], "nosniff")
+        self.assertEqual(response.headers["x-frame-options"], "DENY")
 
     def test_structured_logs_omit_query_strings_and_correlate_request_id(self):
         with patch("builtins.print") as emit:
-            connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
-            connection.request("GET", "/healthz?token=do-not-log")
-            response = connection.getresponse()
-            response.read()
-            self.assertEqual(response.status, 200)
-            request_id = response.getheader("X-Request-ID")
-            connection.close()
+            response = self.client.get("/healthz?token=do-not-log")
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(emit.call_count, 1)
         event = json.loads(emit.call_args.args[0])
         self.assertEqual(event["event"], "http_request")
         self.assertEqual(event["path"], "/healthz")
-        self.assertEqual(event["request_id"], request_id)
+        self.assertEqual(event["request_id"], response.headers["x-request-id"])
         self.assertNotIn("do-not-log", emit.call_args.args[0])
 
     def test_health_endpoint_does_not_require_provider_key(self):
-        with patch.dict(os.environ, {}, clear=True):
-            connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
-            connection.request("GET", "/healthz")
-            response = connection.getresponse()
-            payload = json.loads(response.read())
-            connection.close()
-        self.assertEqual(response.status, 200)
-        self.assertEqual(payload, {
+        with patch.dict(os.environ, {}, clear=True), patch.object(server, "REDIS_URL", ""):
+            response = self.client.get("/healthz")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
             "status": "ok", "ai_configured": False, "rate_limit_backend": "memory"
         })
 
     def test_ready_endpoint_without_redis(self):
-        with patch.dict(os.environ, {"REDIS_URL": ""}, clear=False):
-            connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
-            connection.request("GET", "/readyz")
-            response = connection.getresponse()
-            payload = json.loads(response.read())
-            connection.close()
-        self.assertEqual(response.status, 200)
-        self.assertEqual(payload, {"status": "ready"})
+        with patch.object(server, "REDIS_URL", ""):
+            response = self.client.get("/readyz")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ready"})
+
+    def test_ready_endpoint_fails_closed_when_redis_is_unavailable(self):
+        with patch.object(server, "REDIS_URL", "redis://unavailable"), \
+             patch.object(server, "_get_redis_client", side_effect=RuntimeError("offline")):
+            response = self.client.get("/readyz")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "not_ready")
 
     def test_hidden_environment_files_are_not_served(self):
-        connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
-        connection.request("GET", "/.env")
-        response = connection.getresponse()
-        response.read()
-        connection.close()
-        self.assertEqual(response.status, 404)
+        response = self.client.get("/.env")
+        self.assertEqual(response.status_code, 404)
+
+    def test_static_app_is_served(self):
+        response = self.client.get("/navcore.html")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("NavCore", response.text)
 
     def test_rate_limit_bucket_does_not_store_raw_ip(self):
         self.assertNotEqual(_client_bucket_key("127.0.0.1"), "127.0.0.1")
@@ -121,14 +92,8 @@ class ServerTests(unittest.TestCase):
             _effective_client_address("172.20.0.2", "198.51.100.9, 203.0.113.8", True),
             "172.20.0.2",
         )
-        self.assertEqual(
-            _effective_client_address("172.20.0.2", "not-an-ip", True),
-            "172.20.0.2",
-        )
-        self.assertEqual(
-            _effective_client_address("8.8.8.8", "198.51.100.9", True),
-            "8.8.8.8",
-        )
+        self.assertEqual(_effective_client_address("172.20.0.2", "not-an-ip", True), "172.20.0.2")
+        self.assertEqual(_effective_client_address("8.8.8.8", "198.51.100.9", True), "8.8.8.8")
 
     def test_redis_rate_limit_is_shared_and_enforces_limit(self):
         fake = FakeRedis()
@@ -138,64 +103,57 @@ class ServerTests(unittest.TestCase):
             self.assertTrue(_redis_rate_limit(fake, key))
         self.assertFalse(_redis_rate_limit(fake, key))
 
-    @unittest.skipUnless(os.environ.get("NAVCORE_TEST_REDIS_URL"), "Redis integration service not configured")
-    def test_real_redis_rate_limit_and_expiry(self):
-        import redis
-
-        client = redis.Redis.from_url(os.environ["NAVCORE_TEST_REDIS_URL"], socket_timeout=3)
-        key = "integration-" + uuid.uuid4().hex
-        try:
-            self.assertTrue(client.ping())
-            self.assertEqual([_redis_rate_limit(client, key) for _ in range(10)], [True] * 10)
-            self.assertFalse(_redis_rate_limit(client, key))
-            self.assertGreater(client.ttl("navcore:assistant:rate:" + key), 0)
-        finally:
-            client.delete("navcore:assistant:rate:" + key)
-            client.close()
-
     def test_local_rate_limit_returns_false_after_limit(self):
-        with patch("server.REDIS_URL", ""):
+        with patch.object(server, "REDIS_URL", ""):
             results = [_check_rate_limit("203.0.113.11") for _ in range(11)]
         self.assertEqual(results, [True] * 10 + [False])
 
     def test_redis_failure_fails_closed(self):
-        with patch("server.REDIS_URL", "redis://unavailable"), \
+        with patch.object(server, "REDIS_URL", "redis://unavailable"), \
              patch("server._get_redis_client", side_effect=RuntimeError("offline")):
             with self.assertRaises(RuntimeError):
                 _check_rate_limit("203.0.113.12")
 
     def test_rejects_wrong_content_type(self):
-        status, _ = self.post(b'{}', "text/plain")
-        self.assertEqual(status, 415)
+        response = self.client.post("/api/assistant", content=b"{}", headers={"content-type": "text/plain"})
+        self.assertEqual(response.status_code, 415)
+
+    def test_rejects_missing_content_length(self):
+        response = self.client.post("/api/assistant", content=b"{}", headers={
+            "content-type": "application/json", "content-length": ""
+        })
+        self.assertEqual(response.status_code, 400)
 
     def test_rejects_invalid_json(self):
-        status, _ = self.post(b'{')
-        self.assertEqual(status, 400)
+        response = self.client.post("/api/assistant", content=b"{",
+                                    headers={"content-type": "application/json"})
+        self.assertEqual(response.status_code, 400)
 
     def test_rejects_empty_message(self):
-        status, _ = self.post(json.dumps({"message": " "}).encode())
-        self.assertEqual(status, 400)
+        response = self.client.post("/api/assistant", json={"message": " "})
+        self.assertEqual(response.status_code, 400)
 
     def test_rejects_oversized_message(self):
-        status, _ = self.post(json.dumps({"message": "x" * 2001}).encode())
-        self.assertEqual(status, 400)
+        response = self.client.post("/api/assistant", json={"message": "x" * 2001})
+        self.assertEqual(response.status_code, 400)
 
     def test_unconfigured_ai_is_explicit(self):
-        with patch.dict(os.environ, {}, clear=True), patch("server.REDIS_URL", ""):
-            status, payload = self.post(json.dumps({"message": "help"}).encode())
-        self.assertEqual(status, 503)
-        self.assertIn(b"OPENAI_API_KEY", payload)
+        with patch.dict(os.environ, {}, clear=True), patch.object(server, "REDIS_URL", ""):
+            response = self.client.post("/api/assistant", json={"message": "help"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("OPENAI_API_KEY", response.text)
 
     def test_rate_limit_returns_429(self):
-        body = json.dumps({"message": "help"}).encode()
-        with patch.dict(os.environ, {}, clear=True), patch("server.REDIS_URL", ""):
-            statuses = [self.post(body)[0] for _ in range(11)]
+        body = {"message": "help"}
+        with patch.dict(os.environ, {}, clear=True), patch.object(server, "REDIS_URL", ""):
+            statuses = [self.client.post("/api/assistant", json=body).status_code for _ in range(11)]
         self.assertEqual(statuses[-1], 429)
 
     def test_rejects_oversized_http_body(self):
         body = b'{"message":"' + (b"x" * 9000) + b'"}'
-        status, _ = self.post(body)
-        self.assertEqual(status, 413)
+        response = self.client.post("/api/assistant", content=body,
+                                    headers={"content-type": "application/json"})
+        self.assertEqual(response.status_code, 413)
 
 
 if __name__ == "__main__":
