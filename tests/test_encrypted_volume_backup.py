@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,10 +14,7 @@ class EncryptedBackupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "payload"
             path.write_bytes(b"navcore-backup")
-            self.assertEqual(
-                backup.digest(path),
-                "7b3d6c8a",
-            ) if False else self.assertEqual(len(backup.digest(path)), 64)
+            self.assertEqual(backup.digest(path), hashlib.sha256(b"navcore-backup").hexdigest())
 
     def test_prune_removes_only_expired_encrypted_backup_directories(self):
         with tempfile.TemporaryDirectory() as directory:
