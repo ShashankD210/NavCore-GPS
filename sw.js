@@ -1,9 +1,7 @@
 'use strict';
 var SHELL_CACHE='navcore-shell-v1', TILE_CACHE='navcore-tiles-v1', ASSET_CACHE='navcore-assets-v1';
 var MAX_TILES=300, SHELL=['./navcore.html','./navcore-core.js'];
-// Only cache self-hosted tiles by default. Add a remote host only after its licence
-// explicitly permits client-side offline caching and this navigation use-case.
-var TILE_HOSTS=[];
+// Remote tile caching is disabled. Only same-origin /tiles/{z}/{x}/{y} requests qualify.
 var SETTINGS_URL=new URL('/__navcore_tile_cache_enabled__',self.location.origin).href;
 self.addEventListener('install',function(event){event.waitUntil(caches.open(SHELL_CACHE).then(function(c){return c.addAll(SHELL);}).then(function(){return self.skipWaiting();}));});
 self.addEventListener('activate',function(event){event.waitUntil(caches.keys().then(function(keys){return Promise.all(keys.filter(function(k){return ![SHELL_CACHE,TILE_CACHE,ASSET_CACHE].includes(k);}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
@@ -21,6 +19,5 @@ self.addEventListener('fetch',function(event){var req=event.request;if(req.metho
   else if(u.pathname.endsWith('/navcore-core.js'))event.respondWith(caches.match(req).then(function(c){return c||fetch(req);}));
   return;
  }
- if(isTile(u)){event.respondWith(tileCachingEnabled().then(function(enabled){if(!enabled)return fetch(req);return caches.open(TILE_CACHE).then(function(c){return c.match(req).then(function(cached){return cacheTile(req,cached);});});}));return;}
  if(['unpkg.com','fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname))event.respondWith(caches.open(ASSET_CACHE).then(function(c){return c.match(req).then(function(cached){return cached||fetch(req).then(function(res){if(res.ok)c.put(req,res.clone());return res;});});}));
 });
