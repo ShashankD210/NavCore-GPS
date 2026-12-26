@@ -45,6 +45,14 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(payload, {"status": "ok", "ai_configured": False})
 
+    def test_hidden_environment_files_are_not_served(self):
+        connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
+        connection.request("GET", "/.env")
+        response = connection.getresponse()
+        response.read()
+        connection.close()
+        self.assertEqual(response.status, 404)
+
     def test_rate_limit_bucket_does_not_store_raw_ip(self):
         self.assertNotEqual(_client_bucket_key("127.0.0.1"), "127.0.0.1")
 
