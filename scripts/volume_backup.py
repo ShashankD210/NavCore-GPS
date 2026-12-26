@@ -127,7 +127,6 @@ def restore(source, confirmation):
     entries = manifest.get("volumes")
     if not isinstance(entries, list) or not entries:
         raise ValueError("Backup manifest contains no volumes.")
-    configured_volumes = set(compose_volumes().values())
     seen_volumes = set()
     for entry in entries:
         if not isinstance(entry, dict):
@@ -136,8 +135,8 @@ def restore(source, confirmation):
         archive_name = entry.get("archive", "")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", volume):
             raise ValueError("Backup manifest contains an invalid Docker volume name.")
-        if volume not in configured_volumes or volume in seen_volumes:
-            raise ValueError("Backup manifest contains an unknown or duplicate Compose volume.")
+        if volume in seen_volumes:
+            raise ValueError("Backup manifest contains a duplicate Compose volume.")
         seen_volumes.add(volume)
         if not archive_name or Path(archive_name).name != archive_name or not archive_name.endswith(".tar.gz"):
             raise ValueError("Backup manifest contains an invalid archive filename.")
@@ -150,6 +149,10 @@ def restore(source, confirmation):
         if archive.is_symlink() or not archive.is_file() or sha256(archive) != digest:
             raise ValueError(f"Backup archive missing or checksum mismatch: {entry['archive']}")
         validate_archive(archive)
+
+    configured_volumes = set(compose_volumes().values())
+    if not seen_volumes.issubset(configured_volumes):
+        raise ValueError("Backup manifest contains a volume not configured by this Compose project.")
 
     # Stop all Compose services first; named volumes remain intact.
     run(["docker", "compose", "--profile", "redis", "down"])
