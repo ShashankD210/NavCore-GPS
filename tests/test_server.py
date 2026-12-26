@@ -63,6 +63,7 @@ class ServerTests(unittest.TestCase):
             connection.request("GET", "/healthz?token=do-not-log")
             response = connection.getresponse()
             response.read()
+            self.assertEqual(response.status, 200)
             request_id = response.getheader("X-Request-ID")
             connection.close()
         self.assertEqual(emit.call_count, 1)
