@@ -2,6 +2,7 @@ import json
 import os
 import threading
 import unittest
+import uuid
 from unittest.mock import patch
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
@@ -111,6 +112,21 @@ class ServerTests(unittest.TestCase):
         for _ in range(9):
             self.assertTrue(_redis_rate_limit(fake, key))
         self.assertFalse(_redis_rate_limit(fake, key))
+
+    @unittest.skipUnless(os.environ.get("NAVCORE_TEST_REDIS_URL"), "Redis integration service not configured")
+    def test_real_redis_rate_limit_and_expiry(self):
+        import redis
+
+        client = redis.Redis.from_url(os.environ["NAVCORE_TEST_REDIS_URL"], socket_timeout=3)
+        key = "integration-" + uuid.uuid4().hex
+        try:
+            self.assertTrue(client.ping())
+            self.assertEqual([_redis_rate_limit(client, key) for _ in range(10)], [True] * 10)
+            self.assertFalse(_redis_rate_limit(client, key))
+            self.assertGreater(client.ttl("navcore:assistant:rate:" + key), 0)
+        finally:
+            client.delete("navcore:assistant:rate:" + key)
+            client.close()
 
     def test_local_rate_limit_returns_false_after_limit(self):
         with patch("server.REDIS_URL", ""):
