@@ -4,8 +4,8 @@
 This stdlib server is for local development and private deployments behind a
 proper TLS reverse proxy. Use a production WSGI/ASGI server for public traffic.
 """
-import hashlib
 import datetime
+import hashlib
 import ipaddress
 import hmac
 import json
@@ -13,8 +13,8 @@ import mimetypes
 import os
 import secrets
 import threading
-import uuid
 import time
+import uuid
 from collections import defaultdict, deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -195,14 +195,14 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
         if self._is_private_path():
             self.send_error(404)
             return
-        if self.path == "/healthz":
+        if urlsplit(self.path).path == "/healthz":
             self._json(200, {
                 "status": "ok",
                 "ai_configured": bool(os.environ.get("OPENAI_API_KEY")),
                 "rate_limit_backend": "redis" if REDIS_URL else "memory",
             })
             return
-        if self.path == "/readyz":
+        if urlsplit(self.path).path == "/readyz":
             if REDIS_URL:
                 try:
                     _get_redis_client().ping()
@@ -226,7 +226,7 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
         self._observe_request(self._do_post)
 
     def _do_post(self):
-        if self.path != "/api/assistant":
+        if urlsplit(self.path).path != "/api/assistant":
             self.send_error(404)
             return
         if not self.headers.get("Content-Type", "").lower().startswith("application/json"):
