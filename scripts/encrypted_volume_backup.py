@@ -101,12 +101,15 @@ def create_backup(destination, recipient, retention_days):
 def restore_backup(source, identity_file):
     if not shutil.which("age"):
         raise RuntimeError("The age executable is required on the restore host.")
-    source = Path(source).expanduser().resolve()
-    identity = Path(identity_file).expanduser().resolve()
-    if identity.is_symlink() or not identity.is_file():
-        raise ValueError("AGE_IDENTITY_FILE must point to a regular private identity file.")
+    source = Path(source).expanduser()
+    identity = Path(identity_file).expanduser()
+    # Check symlinks before resolving: resolve() would otherwise hide them.
     if source.is_symlink() or not source.is_dir():
-        raise ValueError("Backup directory must be a regular directory.")
+        raise ValueError("Backup directory must be a regular directory, not a symlink.")
+    if identity.is_symlink() or not identity.is_file():
+        raise ValueError("AGE_IDENTITY_FILE must point to a regular private identity file, not a symlink.")
+    source = source.resolve()
+    identity = identity.resolve()
     manifest_path = source / "manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise ValueError("Encrypted backup manifest is missing or unsafe.")
@@ -120,6 +123,22 @@ def restore_backup(source, identity_file):
     original_entries = original.get("volumes")
     if not isinstance(original_entries, list) or not original_entries or len(files) != len(original_entries):
         raise ValueError("Encrypted backup volume list is inconsistent.")
+    import re
+    seen_volumes = set()
+    for entry in original_entries:
+        if not isinstance(entry, dict):
+            raise ValueError("Encrypted backup contains an invalid volume entry.")
+        volume = entry.get("volume", "")
+        archive = entry.get("archive", "")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", volume):
+            raise ValueError("Encrypted backup contains an invalid Docker volume name.")
+        if volume in seen_volumes:
+            raise ValueError("Encrypted backup contains a duplicate Docker volume.")
+        seen_volumes.add(volume)
+        if archive != f"{volume}.tar.gz" or Path(archive).name != archive:
+            raise ValueError("Encrypted backup contains an invalid archive filename.")
+        if not re.fullmatch(r"[0-9a-f]{64}", entry.get("sha256", "")):
+            raise ValueError("Encrypted backup contains an invalid plaintext digest.")
     by_volume = {item.get("volume"): item for item in files if isinstance(item, dict)}
     if len(by_volume) != len(files):
         raise ValueError("Duplicate or invalid encrypted volume entries.")
@@ -131,6 +150,10 @@ def restore_backup(source, identity_file):
             encrypted_entry = by_volume.get(volume)
             if not encrypted_entry:
                 raise ValueError(f"Missing encrypted archive for volume {volume}.")
+            if not re.fullmatch(r"[0-9a-f]{64}", encrypted_entry.get("ciphertext_sha256", "")):
+                raise ValueError("Encrypted backup contains an invalid ciphertext digest.")
+            if encrypted_entry.get("plaintext_sha256") != entry.get("sha256"):
+                raise ValueError("Encrypted backup plaintext digests do not match.")
             name = encrypted_entry.get("archive", "")
             expected_name = entry.get("archive", "") + ".age"
             if name != expected_name or Path(name).name != name:
@@ -150,19 +173,49 @@ def restore_backup(source, identity_file):
         run([sys.executable, str(PLAIN_HELPER), "restore", str(staging), "--confirm-restore", "YES"])
 
 
+def upload_s3(backup_directory, s3_uri):
+    """Upload only the completed encrypted backup and verify remote object sizes."""
+    if not s3_uri.startswith("s3://"):
+        raise ValueError("BACKUP_S3_URI must be an s3://bucket/prefix URI.")
+    remainder = s3_uri[5:].strip("/")
+    bucket, separator, prefix = remainder.partition("/")
+    if not bucket or bucket.startswith("-") or ".." in bucket:
+        raise ValueError("BACKUP_S3_URI contains an invalid bucket name.")
+    if not shutil.which("aws"):
+        raise RuntimeError("AWS CLI is required when BACKUP_S3_URI is configured.")
+    backup_directory = Path(backup_directory)
+    destination = s3_uri.rstrip("/") + "/" + backup_directory.name
+    run(["aws", "s3", "cp", "--recursive", "--only-show-errors", str(backup_directory), destination])
+    for item in sorted(backup_directory.iterdir()):
+        if item.is_symlink() or not item.is_file():
+            raise ValueError("Encrypted backup contains an unexpected non-file entry.")
+        key = "/".join(part for part in (prefix, backup_directory.name, item.name) if part)
+        result = subprocess.run(
+            ["aws", "s3api", "head-object", "--bucket", bucket, "--key", key,
+             "--query", "ContentLength", "--output", "text"],
+            check=True, text=True, stdout=subprocess.PIPE,
+        )
+        if int(result.stdout.strip()) != item.stat().st_size:
+            raise RuntimeError(f"Remote object size verification failed: {item.name}")
+    print(f"Encrypted backup uploaded and size-verified: {destination}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     backup = commands.add_parser("backup", help="Create age-encrypted volume archives.")
     backup.add_argument("--destination", default="/var/backups/navcore")
     backup.add_argument("--retention-days", type=int, default=30)
+    backup.add_argument("--s3-uri", default=os.environ.get("BACKUP_S3_URI", ""))
     restore = commands.add_parser("restore", help="Decrypt, verify, and restore an encrypted backup.")
     restore.add_argument("backup_directory")
     restore.add_argument("--identity-file", default=os.environ.get("AGE_IDENTITY_FILE", ""))
     args = parser.parse_args(argv)
     try:
         if args.command == "backup":
-            create_backup(args.destination, os.environ.get("AGE_RECIPIENT", ""), args.retention_days)
+            created = create_backup(args.destination, os.environ.get("AGE_RECIPIENT", ""), args.retention_days)
+            if args.s3_uri:
+                upload_s3(created, args.s3_uri)
         else:
             if not args.identity_file:
                 raise ValueError("Set AGE_IDENTITY_FILE or pass --identity-file.")
