@@ -191,7 +191,7 @@ def main(argv=None):
             backup(args.destination)
         else:
             restore(args.backup_directory, args.confirm_restore)
-    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, RuntimeError, tarfile.TarError, subprocess.CalledProcessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     return 0
