@@ -17,6 +17,8 @@
     }
 
     reverse_proxy app:8080 {
+        # Replace any client-supplied value with the actual TCP peer at the edge.
+        header_up X-Forwarded-For {http.request.remote.host}
         transport http {
             dial_timeout 5s
             response_header_timeout 25s
