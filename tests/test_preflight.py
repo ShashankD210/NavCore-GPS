@@ -9,7 +9,7 @@ from scripts.preflight import read_env_file, validate
 class PreflightTests(unittest.TestCase):
     def valid_values(self):
         return {
-            "NAVCORE_DOMAIN": "navcore.net",
+            "NAVCORE_DOMAIN": "navcore.example.net",
             "NAVCORE_RATE_LIMIT_SECRET": "a" * 48,
             "OPENAI_API_KEY": "",
             "REDIS_URL": "",
@@ -23,7 +23,7 @@ class PreflightTests(unittest.TestCase):
 
     def test_rejects_example_domain_and_placeholder_secret(self):
         values = self.valid_values()
-        values["NAVCORE_DOMAIN"] = "example.com"
+        values["NAVCORE_DOMAIN"] = "navcore.example.com"
         values["NAVCORE_RATE_LIMIT_SECRET"] = "replace-with-a-random-secret"
         errors, _ = validate(values)
         self.assertEqual(len(errors), 2)
@@ -51,7 +51,7 @@ class PreflightTests(unittest.TestCase):
     def test_env_file_permissions_must_be_private(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / ".env"
-            path.write_text("NAVCORE_DOMAIN=navcore.net\n", encoding="utf-8")
+            path.write_text("NAVCORE_DOMAIN=navcore.example.net\n", encoding="utf-8")
             path.chmod(0o644)
             errors, _ = validate(self.valid_values(), path)
             self.assertTrue(any("permissions" in error for error in errors))
@@ -59,8 +59,8 @@ class PreflightTests(unittest.TestCase):
     def test_reads_quoted_dotenv_values(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / ".env"
-            path.write_text('NAVCORE_DOMAIN="navcore.net"\n# comment\n', encoding="utf-8")
-            self.assertEqual(read_env_file(path)["NAVCORE_DOMAIN"], "navcore.net")
+            path.write_text('NAVCORE_DOMAIN="navcore.example.net"\n# comment\n', encoding="utf-8")
+            self.assertEqual(read_env_file(path)["NAVCORE_DOMAIN"], "navcore.example.net")
 
 
 if __name__ == "__main__":
