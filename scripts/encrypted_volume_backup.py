@@ -185,7 +185,7 @@ def upload_s3(backup_directory, s3_uri):
         raise RuntimeError("AWS CLI is required when BACKUP_S3_URI is configured.")
     backup_directory = Path(backup_directory)
     destination = s3_uri.rstrip("/") + "/" + backup_directory.name
-    run(["aws", "s3", "cp", "--recursive", "--only-show-errors", str(backup_directory), destination])
+    run(["aws", "s3", "cp", "--recursive", "--only-show-errors", "--sse", "AES256", str(backup_directory), destination])
     for item in sorted(backup_directory.iterdir()):
         if item.is_symlink() or not item.is_file():
             raise ValueError("Encrypted backup contains an unexpected non-file entry.")
