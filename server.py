@@ -14,6 +14,7 @@ import time
 from collections import defaultdict, deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -61,11 +62,24 @@ class NavCoreHandler(SimpleHTTPRequestHandler):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         super().end_headers()
 
+    def _is_private_path(self):
+        path = unquote(urlsplit(self.path).path)
+        return any(part.startswith(".") for part in path.split("/") if part)
+
     def do_GET(self):
+        if self._is_private_path():
+            self.send_error(404)
+            return
         if self.path == "/healthz":
             self._json(200, {"status": "ok", "ai_configured": bool(os.environ.get("OPENAI_API_KEY"))})
             return
         super().do_GET()
+
+    def do_HEAD(self):
+        if self._is_private_path():
+            self.send_error(404)
+            return
+        super().do_HEAD()
 
     def do_POST(self):
         if self.path != "/api/assistant":
