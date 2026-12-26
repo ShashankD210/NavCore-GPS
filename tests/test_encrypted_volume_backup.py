@@ -63,6 +63,51 @@ class EncryptedBackupTests(unittest.TestCase):
                     backup.restore_backup(root, identity)
                 run.assert_not_called()
 
+    def test_restore_rejects_symlink_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real_identity = root / "real-identity"
+            real_identity.write_text("identity")
+            link = root / "identity-link"
+            link.symlink_to(real_identity)
+            source = root / "backup"
+            source.mkdir()
+            with patch.object(backup.shutil, "which", return_value="/usr/bin/age"):
+                with self.assertRaisesRegex(ValueError, "not a symlink"):
+                    backup.restore_backup(source, link)
+
+    def test_restore_rejects_traversal_archive_name_before_decrypt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            identity = root / "identity"
+            identity.write_text("identity")
+            source = root / "backup"
+            source.mkdir()
+            manifest = {
+                "format": 1,
+                "encryption": "age",
+                "source_manifest": {
+                    "format": 1,
+                    "volumes": [{
+                        "volume": "project_data",
+                        "archive": "../escape.tar.gz",
+                        "sha256": "0" * 64,
+                    }],
+                },
+                "files": [{
+                    "volume": "project_data",
+                    "archive": "../escape.tar.gz.age",
+                    "ciphertext_sha256": "f" * 64,
+                    "plaintext_sha256": "0" * 64,
+                }],
+            }
+            (source / "manifest.json").write_text(json.dumps(manifest))
+            with patch.object(backup.shutil, "which", return_value="/usr/bin/age"), \\
+                 patch.object(backup, "run") as run:
+                with self.assertRaisesRegex(ValueError, "invalid archive filename"):
+                    backup.restore_backup(source, identity)
+                run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
