@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   analyze:
-    name: Analyze Python and JavaScript
+    name: CodeQL
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
