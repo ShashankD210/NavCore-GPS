@@ -23,6 +23,9 @@ class ServerTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join(timeout=2)
 
+    def setUp(self):
+        _requests["127.0.0.1"].clear()
+
     def post(self, body, content_type="application/json"):
         connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
         connection.request("POST", "/api/assistant", body=body,
