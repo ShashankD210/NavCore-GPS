@@ -6,7 +6,7 @@ from unittest.mock import patch
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 
-from server import NavCoreHandler, _client_bucket_key, _requests
+from server import NavCoreHandler, _client_bucket_key, _effective_client_address, _requests
 
 
 class ServerTests(unittest.TestCase):
@@ -55,6 +55,32 @@ class ServerTests(unittest.TestCase):
 
     def test_rate_limit_bucket_does_not_store_raw_ip(self):
         self.assertNotEqual(_client_bucket_key("127.0.0.1"), "127.0.0.1")
+
+    def test_forwarded_ip_is_used_only_when_trusted_proxy_is_enabled(self):
+        self.assertEqual(
+            _effective_client_address("172.20.0.2", "198.51.100.9", True),
+            "198.51.100.9",
+        )
+        self.assertEqual(
+            _effective_client_address("172.20.0.2", "198.51.100.9", False),
+            "172.20.0.2",
+        )
+
+    def test_forwarded_ip_rejects_chains_and_invalid_values(self):
+        self.assertEqual(
+            _effective_client_address("172.20.0.2", "198.51.100.9, 203.0.113.8", True),
+            "172.20.0.2",
+        )
+        self.assertEqual(
+            _effective_client_address("172.20.0.2", "not-an-ip", True),
+            "172.20.0.2",
+        )
+
+    def test_public_peer_cannot_supply_forwarded_ip(self):
+        self.assertEqual(
+            _effective_client_address("8.8.8.8", "198.51.100.9", True),
+            "8.8.8.8",
+        )
 
     def test_rejects_wrong_content_type(self):
         status, _ = self.post(b'{}', "text/plain")
