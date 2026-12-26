@@ -450,7 +450,7 @@ function doIP() {
     .catch(function () { /* both GPS and IP failed */ });
 }
 function setGps(s) {
-  var m = { ok: ['dot','GPS'], approx: ['dot am','~GPS'], err: ['dot rd','No GPS'] };
+  var m = { ok: ['dot','GPS'], approx: ['dot am','~GPS'], paused: ['dot am','Paused'], err: ['dot rd','No GPS'] };
   var st = m[s] || m.err;
   document.getElementById('gDot').className = st[0];
   document.getElementById('gLbl').textContent = st[1];
